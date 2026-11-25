@@ -41,6 +41,16 @@ public class DatasetService {
     private static final int MAX_ITEMS = 50000;
     private static final Pattern RE_IDCARD = Pattern.compile("(?<!\\d)(\\d{6}(?:18|19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[0-9Xx])(?!\\d)");
     private static final Pattern RE_PHONE = Pattern.compile("(?<!\\d)(1[3-9]\\d{9})(?!\\d)");
+    /** 邮箱脱敏：(首字符)[任意中段]@(域名) → $1***@$2 */
+    private static final Pattern RE_EMAIL = Pattern.compile("(\\w)[\\w.+-]*@(\\w[\\w-]*\\.\\w+)");
+    /** 链接：http(s):// 后的非空白串 → [链接] */
+    private static final Pattern RE_URL = Pattern.compile("https?://\\S+");
+    /** 连续相同标点（。，！？,.!?；;：:）压成一个 */
+    static final Pattern RE_REPEAT_PUNCT = Pattern.compile("([。，！？,.!?；;：:])\\1+");
+    /** 控制字符 \u0000-\u001F（换行由上游按行处理，行内直接去） */
+    static final Pattern RE_CONTROL = Pattern.compile("[\\u0000-\\u001F]");
+    /** 连续空白（含制表/换行/全角空格 \u3000）压成单空格 */
+    static final Pattern RE_WS = Pattern.compile("[\\s\\u3000]+");
 
     /* ===================== 数据集 ===================== */
 
@@ -195,7 +205,9 @@ public class DatasetService {
     /* ===================== 清洗 ===================== */
 
     public Map<String, Object> runClean(long datasetId, List<Map<String, String>> rules, Map<String, Object> thresholds) throws Exception {
-        // 规则：dedupe / near_dedupe / mask_id / mask_phone / trim / lower / strip_html —— 未传则用默认全开
+        // 规则：trim / collapse_ws / strip_control / fullwidth_halfwidth / strip_repeat_punct / lower /
+        //      strip_html / mask_id / mask_phone / mask_url / mask_email / dedupe / near_dedupe / drop_short
+        // 仅传默认五项时行为不变；其余（新规则）默认关闭，用户勾选才生效。
         Set<String> set = new LinkedHashSet<>();
         if (rules != null) for (Map<String, String> r : rules) { String t = r.get("ruleType"); if (t != null) set.add(t); }
         if (set.isEmpty()) set.addAll(Arrays.asList("trim", "dedupe", "mask_id", "mask_phone", "strip_html"));
@@ -239,10 +251,16 @@ public class DatasetService {
                         histRaw[lenBucket(rawT.length())]++;
                         String s = raw;
                         if (set.contains("trim")) { String t = s.trim(); if (!t.equals(s)) bump(hits, "trim"); s = t; }
+                        if (set.contains("collapse_ws")) { String t = RE_WS.matcher(s).replaceAll(" ").trim(); if (!t.equals(s)) bump(hits, "collapse_ws"); s = t; }
+                        if (set.contains("strip_control")) { String t = RE_CONTROL.matcher(s).replaceAll(""); if (!t.equals(s)) bump(hits, "strip_control"); s = t; }
+                        if (set.contains("fullwidth_halfwidth")) { String t = toHalfWidth(s); if (!t.equals(s)) bump(hits, "fullwidth_halfwidth"); s = t; }
+                        if (set.contains("strip_repeat_punct")) { String t = RE_REPEAT_PUNCT.matcher(s).replaceAll("$1"); if (!t.equals(s)) bump(hits, "strip_repeat_punct"); s = t; }
                         if (set.contains("lower")) { String t = s.toLowerCase(); if (!t.equals(s)) bump(hits, "lower"); s = t; }
                         if (set.contains("strip_html")) { String t = s.replaceAll("(?is)<[^>]+>", " "); if (!t.equals(s)) bump(hits, "strip_html"); s = t; }
                         if (set.contains("mask_id")) { String t = maskRegex(s, RE_IDCARD, 4, 3); if (!t.equals(s)) bump(hits, "mask_id"); s = t; }
                         if (set.contains("mask_phone")) { String t = maskRegex(s, RE_PHONE, 3, 4); if (!t.equals(s)) bump(hits, "mask_phone"); s = t; }
+                        if (set.contains("mask_url")) { String t = RE_URL.matcher(s).replaceAll("[链接]"); if (!t.equals(s)) bump(hits, "mask_url"); s = t; }
+                        if (set.contains("mask_email")) { String t = maskEmail(s); if (!t.equals(s)) bump(hits, "mask_email"); s = t; }
                         String h = md5(s);
                         boolean dup = false;
                         if (set.contains("dedupe") && !seen.add(h)) { dup = true; bump(hits, "dedupe"); }
@@ -255,6 +273,7 @@ public class DatasetService {
                             if (near) { dup = true; bump(hits, "near_dedupe"); }
                             else nearBuckets.computeIfAbsent(key, x -> new ArrayList<>()).add(fp);
                         }
+                        if (!dup && set.contains("drop_short") && s.trim().length() < minLen) { dup = true; bump(hits, "drop_short"); }
                         if (dup) {
                             updates.add(new Object[]{iid, null, "dropped"}); dropped++;
                         } else {
@@ -346,6 +365,30 @@ public class DatasetService {
         sb.append(s, 0, head);
         for (int i = head; i < len - tail; i++) sb.append('*');
         sb.append(s.substring(len - tail));
+        return sb.toString();
+    }
+
+    /** 邮箱脱敏：(首字符)***@(域名)，仅保留首字符与域名 */
+    static String maskEmail(String s) {
+        java.util.regex.Matcher m = RE_EMAIL.matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(m.group(1) + "***@" + m.group(2)));
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** 全角转半角：\uFF01-\uFF5E → 对应 ASCII（偏移 0xFEE0），\u3000 → 空格 */
+    static String toHalfWidth(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '\u3000') sb.append(' ');
+            else if (ch >= '\uFF01' && ch <= '\uFF5E') sb.append((char) (ch - 0xFEE0));
+            else sb.append(ch);
+        }
         return sb.toString();
     }
 
