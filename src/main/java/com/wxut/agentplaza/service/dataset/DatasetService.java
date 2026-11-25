@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
 /**
  * AI 数据工场一期：数据接入 → 清洗 → 标注(LabelStudio 交换) → 数据集版本 → 导出。
  * 存储：91 库 agent_plaza 的 ds_* 六表（轻量 JDBC，避免过多实体样板）。
- * 权限：由控制器层 gate（data.view / data.manage）。
+ * 权限：功能权限（data.view / data.manage）由控制器层 gate；数据范围（all/college/own）由
+ *      PermissionService.scope 决定，list 过滤 + visible 单条硬校验均在本类执行。
  */
 @Slf4j
 @Service
@@ -43,17 +44,58 @@ public class DatasetService {
 
     /* ===================== 数据集 ===================== */
 
-    public List<Map<String, Object>> list(Long ownerUserId, boolean all) {
-        String sql = "SELECT id,name,description,status,item_count,cleaned_count,annotated_count,created_at,updated_at FROM ds_dataset"
-                + (all ? "" : " WHERE owner_user_id=?") + " ORDER BY id DESC";
+    private static final String DATASET_COLS =
+            "id,name,description,status,item_count,cleaned_count,annotated_count,created_at,updated_at";
+    private static final String DATASET_COLS_D =
+            "d.id,d.name,d.description,d.status,d.item_count,d.cleaned_count,d.annotated_count,d.created_at,d.updated_at";
+
+    /**
+     * 按数据范围列数据集（与登录用户走）：
+     *   all     → 全部；
+     *   college → 本学院（含本人）创建的（owner 所属用户 college_id == 本人学院）；
+     *   其它    → 仅本人创建。
+     * 数据范围来源：PermissionService.scope(userId)。功能权限（data.view/manage）由控制器 gate 负责。
+     */
+    public List<Map<String, Object>> list(Long userId, String scope, Integer collegeId) {
+        boolean all = "all".equals(scope);
+        boolean college = "college".equals(scope) && collegeId != null && collegeId >= 0;
+        String sql;
+        if (all) {
+            sql = "SELECT " + DATASET_COLS + " FROM ds_dataset ORDER BY id DESC";
+        } else if (college) {
+            sql = "SELECT " + DATASET_COLS_D + " FROM ds_dataset d JOIN sys_user u ON u.id=d.owner_user_id"
+                    + " WHERE u.college_id=? ORDER BY d.id DESC";
+        } else {
+            sql = "SELECT " + DATASET_COLS + " FROM ds_dataset WHERE owner_user_id=? ORDER BY id DESC";
+        }
         try (Connection c = dataSource.getConnection()) {
             List<Map<String, Object>> out = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(sql)) {
-                if (!all) ps.setLong(1, ownerUserId);
+                if (college) ps.setInt(1, collegeId);
+                else if (!all) ps.setLong(1, userId == null ? -1L : userId);
                 try (ResultSet rs = ps.executeQuery()) { out = mapRows(rs); }
             }
             return out;
         } catch (Exception e) { log.warn("dataset list: {}", e.getMessage()); return new ArrayList<>(); }
+    }
+
+    /**
+     * 该数据集是否在本人数据范围可见（单条详情/子资源硬校验，不能只靠前端）：
+     *   all     → 全部可见；
+     *   college → owner 所属用户 college_id == 本人学院（含本人创建）；
+     *   其它    → 仅本人创建。不可见→false（控制器回 403）。
+     */
+    public boolean visible(long datasetId, Long userId, String scope, Integer collegeId) {
+        if ("all".equals(scope)) return true;
+        boolean college = "college".equals(scope) && collegeId != null && collegeId >= 0;
+        String sql = college
+                ? "SELECT COUNT(*) FROM ds_dataset d JOIN sys_user u ON u.id=d.owner_user_id WHERE d.id=? AND u.college_id=?"
+                : "SELECT COUNT(*) FROM ds_dataset WHERE id=? AND owner_user_id=?";
+        try (Connection c = dataSource.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setLong(1, datasetId);
+            ps.setLong(2, college ? collegeId.longValue() : (userId == null ? -1L : userId));
+            try (ResultSet rs = ps.executeQuery()) { return rs.next() && rs.getInt(1) > 0; }
+        } catch (Exception e) { log.warn("dataset visible: {}", e.getMessage()); return false; }
     }
 
     public long create(Long ownerUserId, String name, String description, String sourceType) throws Exception {
