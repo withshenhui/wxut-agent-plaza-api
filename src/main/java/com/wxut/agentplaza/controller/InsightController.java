@@ -3,7 +3,15 @@ package com.wxut.agentplaza.controller;
 import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.config.WarehouseJdbcProvider;
 import com.wxut.agentplaza.entity.ChatUsage;
+import com.wxut.agentplaza.entity.InsightView;
+import com.wxut.agentplaza.entity.SysConfig;
 import com.wxut.agentplaza.mapper.ChatUsageMapper;
+import com.wxut.agentplaza.mapper.InsightViewMapper;
+import com.wxut.agentplaza.mapper.KbChunkMapper;
+import com.wxut.agentplaza.mapper.KbFileMapper;
+import com.wxut.agentplaza.mapper.KbMapper;
+import com.wxut.agentplaza.mapper.SysConfigMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +38,13 @@ import java.util.*;
 public class InsightController {
 
     private final ChatUsageMapper chatUsageMapper;
+    private final InsightViewMapper insightViewMapper;
+    /** 知识库规模：kb / kb_file / kb_chunk 三表真实计数（数据洞察概览 KPI） */
+    private final KbMapper kbMapper;
+    private final KbFileMapper kbFileMapper;
+    private final KbChunkMapper kbChunkMapper;
+    /** MCP 工具总数配置（sys_config.stats.mcp_tools，缺省 84） */
+    private final SysConfigMapper sysConfigMapper;
 
     @Autowired
     private WarehouseJdbcProvider warehouseProvider;
@@ -50,6 +65,42 @@ public class InsightController {
             log.warn("对话上报失败：{}", e.getMessage());
         }
         return Result.success();
+    }
+
+    /** 数据洞察工作台访问上报（前端进入工作台调用，fire-and-forget，按天累计） */
+    @PostMapping("/track-view")
+    @Operation(summary = "上报一次数据洞察工作台访问（按天累计）")
+    public Result<Void> trackView(@RequestBody(required = false) Map<String, Object> body) {
+        try {
+            if (body == null || body.get("workbench") == null) return Result.success();
+            String wb = String.valueOf(body.get("workbench")).trim();
+            if (wb.isEmpty()) return Result.success();
+            if (wb.length() > 32) wb = wb.substring(0, 32);
+            InsightView v = new InsightView();
+            v.setWorkbench(wb);
+            v.setStatDate(LocalDate.now());
+            v.setCreatedAt(LocalDateTime.now());
+            insightViewMapper.insert(v);
+        } catch (Exception e) {
+            log.warn("洞察访问上报失败：{}", e.getMessage());
+        }
+        return Result.success();
+    }
+
+    /** 数据洞察使用排名（后台仪表盘） */
+    @GetMapping("/usage")
+    @Operation(summary = "数据洞察使用统计（各工作台访问量）")
+    public Result<Map<String, Object>> usage() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        try {
+            out.put("rows", insightViewMapper.byWorkbench());
+            out.put("total", insightViewMapper.total());
+        } catch (Exception e) {
+            log.warn("洞察使用统计失败：{}", e.getMessage());
+            out.put("rows", new ArrayList<>());
+            out.put("total", 0L);
+        }
+        return Result.success(out);
     }
 
     /** 公开总览聚合（真实数据） */
@@ -118,6 +169,45 @@ public class InsightController {
             log.warn("场景分布统计失败：{}", e.getMessage());
         }
         out.put("scenes", scenes);
+
+        // 知识库规模（真实：kb / kb_file / kb_chunk 三表 count(*)）
+        Map<String, Object> kb = new LinkedHashMap<>();
+        long kbLibs = 0L, kbFiles = 0L, kbChunks = 0L;
+        try {
+            Long n = kbMapper.selectCount(null);
+            kbLibs = n == null ? 0L : n;
+        } catch (Exception e) {
+            log.warn("知识库库数统计失败：{}", e.getMessage());
+        }
+        try {
+            Long n = kbFileMapper.selectCount(null);
+            kbFiles = n == null ? 0L : n;
+        } catch (Exception e) {
+            log.warn("知识库文件数统计失败：{}", e.getMessage());
+        }
+        try {
+            Long n = kbChunkMapper.selectCount(null);
+            kbChunks = n == null ? 0L : n;
+        } catch (Exception e) {
+            log.warn("知识库知识块数统计失败：{}", e.getMessage());
+        }
+        kb.put("libs", kbLibs);
+        kb.put("files", kbFiles);
+        kb.put("chunks", kbChunks);
+        out.put("kb", kb);
+
+        // MCP 工具总数（配置驱动：sys_config.stats.mcp_tools，缺省 84；锡锡导员 xixi-mcp 全校服务）
+        int mcpTools = 84;
+        try {
+            SysConfig c = sysConfigMapper.selectOne(
+                    new LambdaQueryWrapper<SysConfig>().eq(SysConfig::getConfigKey, "stats.mcp_tools"));
+            if (c != null && c.getConfigValue() != null && !c.getConfigValue().trim().isEmpty()) {
+                mcpTools = Integer.parseInt(c.getConfigValue().trim());
+            }
+        } catch (Exception e) {
+            log.warn("MCP 工具数配置读取失败，使用缺省 84：{}", e.getMessage());
+        }
+        out.put("mcpTools", mcpTools);
 
         return Result.success(out);
     }
