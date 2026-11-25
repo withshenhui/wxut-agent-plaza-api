@@ -55,8 +55,26 @@ public class OperationLogAspect {
         ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
         if (attrs != null) {
             HttpServletRequest request = attrs.getRequest();
-            log.setIp(request.getRemoteAddr());
+            log.setIp(resolveClientIp(request));
+            log.setUserAgent(request.getHeader("User-Agent"));
         }
         operationLogService.save(log);
+    }
+
+    /** 取真实客户端 IP：优先 X-Forwarded-For 首段，其次 X-Real-IP，最后 remoteAddr。 */
+    private static String resolveClientIp(HttpServletRequest request) {
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.trim().isEmpty()) {
+            int comma = xff.indexOf(',');
+            String first = (comma >= 0 ? xff.substring(0, comma) : xff).trim();
+            if (!first.isEmpty() && !"unknown".equalsIgnoreCase(first)) {
+                return first;
+            }
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.trim().isEmpty() && !"unknown".equalsIgnoreCase(realIp.trim())) {
+            return realIp.trim();
+        }
+        return request.getRemoteAddr();
     }
 }

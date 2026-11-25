@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS sys_operation_log (
     method      VARCHAR(200) DEFAULT NULL COMMENT '请求方法',
     params      TEXT         DEFAULT NULL COMMENT '请求参数',
     ip          VARCHAR(50)  DEFAULT NULL COMMENT '请求IP',
+    user_agent  VARCHAR(500) DEFAULT NULL COMMENT '浏览器User-Agent',
     create_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_user_id (user_id),
