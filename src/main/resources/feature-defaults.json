@@ -16,6 +16,9 @@
     {"key":"chat","label":"智能体对话","group":"核心","kind":"route","route":"/chat/:id","api":"/api/v1/chat",
      "navHidden":true,"enabled":true,"gate":"login","permKey":"chat.college",
      "defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}},
+    {"key":"industry","label":"行业资讯","group":"核心","kind":"route","route":"/chat/:id","api":"/api/v1/industry",
+     "navHidden":true,"enabled":true,"gate":"login","permKey":"industry.view",
+     "defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}},
     {"key":"insight","label":"AI 数据洞察","group":"数据洞察","kind":"channel","route":"/insight","api":"/api/v1/insight",
      "enabled":true,"gate":"perm","permKey":null,
      "children":[
@@ -52,6 +55,8 @@
     {"key":"admin.file","label":"后台·文件管理","group":"权限项","kind":"perm","permKey":"admin.file",
      "defaults":{"user":false,"college_admin":false,"leader":false,"admin":true}},
     {"key":"admin.log","label":"后台·操作日志","group":"权限项","kind":"perm","permKey":"admin.log",
+     "defaults":{"user":false,"college_admin":false,"leader":false,"admin":true}},
+    {"key":"admin.industry","label":"后台·行业资讯","group":"权限项","kind":"perm","permKey":"admin.industry",
      "defaults":{"user":false,"college_admin":false,"leader":false,"admin":true}},
     {"key":"admin.xixi","label":"后台·锡锡导员","group":"权限项","kind":"perm","permKey":"admin.xixi",
      "defaults":{"user":false,"college_admin":false,"leader":false,"admin":true}},
