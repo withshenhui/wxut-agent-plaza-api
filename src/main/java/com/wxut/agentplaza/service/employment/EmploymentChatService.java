@@ -113,14 +113,23 @@ public class EmploymentChatService {
                 + (rec.isEmpty() ? "\n（推荐结果为空：学生画像缺失或岗位库暂无符合条件岗位，请如实说明并建议其完善意向或稍后再试）" : "");
 
         final SseEmitter em = emitter;
-        llm.chatStream(sys, user, new java.util.function.Consumer<String>() {
-            public void accept(String delta) {
-                try {
-                    em.send(SseEmitter.event().name("text").data("{\"data\":" + om.writeValueAsString(delta) + "}"));
-                } catch (Exception ignore) {
+        try {
+            llm.chatStream(sys, user, new java.util.function.Consumer<String>() {
+                public void accept(String delta) {
+                    try {
+                        em.send(SseEmitter.event().name("text").data("{\"data\":" + om.writeValueAsString(delta) + "}"));
+                    } catch (Exception ignore) {
+                    }
                 }
-            }
-        });
+            });
+        } catch (com.wxut.agentplaza.exception.ContextExceededException e) {
+            // 上下文超长：发结构化 error 事件（code=context_exceeded），前端渲染友好提示卡，不透传原始报错
+            try {
+                em.send(SseEmitter.event().name("error").data(com.wxut.agentplaza.exception.ContextExceededException.sseData()));
+            } catch (Exception ignore) {}
+            emitter.complete();
+            return;
+        }
         emitter.send(SseEmitter.event().name("done").data("{}"));
         emitter.complete();
     }

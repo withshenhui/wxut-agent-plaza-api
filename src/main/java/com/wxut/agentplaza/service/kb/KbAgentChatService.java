@@ -144,11 +144,18 @@ public class KbAgentChatService {
             emitter.send(SseEmitter.event().name("done").data("{}"));
             emitter.complete();
         } catch (Exception e) {
+            // 上下文超长：不抛原始异常，发结构化 error 事件（code=context_exceeded），前端渲染友好提示卡
+            boolean ctxExceeded = e instanceof com.wxut.agentplaza.exception.ContextExceededException;
             try {
-                emitter.send(SseEmitter.event().name("error")
-                        .data("{\"message\":\"" + esc(e.getMessage()) + "\"}"));
+                emitter.send(SseEmitter.event().name("error").data(ctxExceeded
+                        ? com.wxut.agentplaza.exception.ContextExceededException.sseData()
+                        : "{\"message\":\"" + esc(e.getMessage()) + "\"}"));
             } catch (Exception ignore) {}
-            emitter.completeWithError(e);
+            if (ctxExceeded) {
+                emitter.complete();
+            } else {
+                emitter.completeWithError(e);
+            }
         }
     }
 

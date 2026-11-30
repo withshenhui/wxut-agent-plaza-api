@@ -257,6 +257,10 @@ public class FormFillService {
             if (!text.isEmpty()) return text;
         } catch (Exception e) {
             log.warn("智能填报：素材AI填写失败（{}）：{}", fieldKey, e.getMessage());
+            if (e instanceof com.wxut.agentplaza.exception.ContextExceededException) {
+                throw new IllegalArgumentException(
+                        com.wxut.agentplaza.exception.ContextExceededException.MESSAGE + "也可手动填写。");
+            }
             throw new IllegalArgumentException("AI 起草失败，请稍后重试或手动填写");
         }
         throw new IllegalArgumentException("AI 起草失败，请手动填写");

@@ -68,7 +68,7 @@ public class FormLlmService {
             write(conn, om.writeValueAsString(body));
             int status = conn.getResponseCode();
             String respText = readAll(status >= 400 ? conn.getErrorStream() : conn.getInputStream());
-            if (status != 200) throw new IllegalStateException("LLM HTTP " + status + ": " + trunc(respText));
+            if (status != 200) throw httpError(status, respText);
             JsonNode root = om.readTree(respText);
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode()) throw new IllegalStateException("LLM 返回缺少 content");
@@ -93,7 +93,7 @@ public class FormLlmService {
             write(conn, om.writeValueAsString(body));
             int status = conn.getResponseCode();
             if (status != 200) {
-                throw new IllegalStateException("LLM HTTP " + status + ": " + trunc(readAll(conn.getErrorStream())));
+                throw httpError(status, readAll(conn.getErrorStream()));
             }
             StringBuilder full = new StringBuilder();
             try (BufferedReader br = new BufferedReader(
@@ -135,7 +135,7 @@ public class FormLlmService {
             write(conn, om.writeValueAsString(body));
             int status = conn.getResponseCode();
             if (status != 200) {
-                throw new IllegalStateException("LLM HTTP " + status + ": " + trunc(readAll(conn.getErrorStream())));
+                throw httpError(status, readAll(conn.getErrorStream()));
             }
             StringBuilder full = new StringBuilder();
             try (BufferedReader br = new BufferedReader(
@@ -212,5 +212,22 @@ public class FormLlmService {
     private static String trunc(String s) {
         if (s == null) return "";
         return s.length() > 200 ? s.substring(0, 200) : s;
+    }
+
+    /**
+     * 非 200 的统一错误映射：上游 400 且响应体提示"上下文超长"时，转成业务异常
+     * {@link com.wxut.agentplaza.exception.ContextExceededException}（code=context_exceeded + 友好文案），
+     * 不再把原始 HTTP 报错抛给上层/用户；其余错误仍按原样上抛，由各调用方兜底。
+     */
+    private static RuntimeException httpError(int status, String respText) {
+        if (isContextExceeded(status, respText)) return new com.wxut.agentplaza.exception.ContextExceededException();
+        return new IllegalStateException("LLM HTTP " + status + ": " + trunc(respText));
+    }
+
+    /** HTTP 400 且响应体含 "maximum context length"/"context length" → 判定本次内容超出可处理范围。 */
+    public static boolean isContextExceeded(int status, String respText) {
+        if (status != 400 || respText == null) return false;
+        String low = respText.toLowerCase(java.util.Locale.ROOT);
+        return low.contains("maximum context length") || low.contains("context length");
     }
 }

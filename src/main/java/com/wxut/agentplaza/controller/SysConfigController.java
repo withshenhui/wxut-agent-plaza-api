@@ -29,11 +29,14 @@ public class SysConfigController {
 
     /**
      * 允许未登录读取的配置 key 白名单。
-     * 背景：SecurityConfig 对 GET /api/v1/configs/* 放行（前台需要读站点名等），
+     * 背景：SecurityConfig 对 GET /api/v1/configs/* 放行（前台需要读系统名称等），
      * 曾导致 llm.api_key / llm.providers 等含密钥配置可被匿名读取，故在控制器层收紧。
      */
     private static final Set<String> PUBLIC_READ_KEYS = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("site_name", "site_subtitle", "site_footer", "menu.links", "guest.mode", "v2.nav", "v2.features")));
+            new HashSet<>(Arrays.asList("site_name", "site_subtitle", "site_logo", "site_footer", "menu.links", "guest.mode", "v2.nav", "v2.features", "rbac.data_scope", "upload_max_size",
+                    "about.title", "about.subtitle", "about.intro", "about.arch", "about.compliance", "about.contact", "contact.email",
+                    "llm.gateway_base_local", "llm.gateway_base_cloud", "llm.ctx_limit", "kb.max_size_mb",
+                    "kb.max_size_mb.private", "kb.max_size_mb.dept", "kb.max_size_mb.public")));
 
     private static boolean isAuthenticated() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();

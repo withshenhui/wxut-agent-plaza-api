@@ -41,6 +41,13 @@ public class SceneInsightController {
         return warehouseProvider.get();
     }
 
+    /** 口径阈值对象：供前端与后端规则保持单一来源，避免文案与口径逻辑漂移 */
+    private static Map<String, Object> rules(Object... kv) {
+        Map<String, Object> m = new HashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put(String.valueOf(kv[i]), kv[i + 1]);
+        return m;
+    }
+
     /** 权限门（scene=safety|academic|mental） */
     private void gate(Authentication auth, String scene) {
         permissionService.assertPerm((Long) auth.getPrincipal(), "insight." + scene);
@@ -112,22 +119,26 @@ public class SceneInsightController {
                 "WITH " + D_MAP + ", agg AS (" +
                 " SELECT s.xh," +
                 "  COUNT(*) FILTER (WHERE s.state = '6') AS no_return," +
-                "  COUNT(*) FILTER (WHERE s.state <> '6' AND s.time >= '2230') AS late" +
+                "  COUNT(*) FILTER (WHERE s.state <> '6' AND s.time >= '2230') AS late," +
+                "  COUNT(*) OVER () AS __active" +
                 " FROM usr_gxai.t_zhsg_xskq s" +
                 " WHERE s.date >= ? AND s.date < ? GROUP BY s.xh)";
         Map<String, Object> r = new HashMap<>();
         r.put("range", start.format(D) + " ~ " + end.format(D));
         r.put("dataDate", end.format(D));
-        r.put("active", jt.queryForObject("SELECT COUNT(DISTINCT s.xh) FROM usr_gxai.t_zhsg_xskq s WHERE s.date >= ? AND s.date < ?", Long.class, s, e));
         Map<String, Object> t = jt.queryForList(base +
                 " SELECT COUNT(*) AS n_total," +
                 " COUNT(*) FILTER (WHERE no_return >= 8) AS n_hi," +
                 " COUNT(*) FILTER (WHERE no_return >= 3 AND no_return <= 7) AS n_mid," +
-                " COUNT(*) FILTER (WHERE no_return >= 1 AND no_return <= 2) AS n_watch" +
+                " COUNT(*) FILTER (WHERE no_return >= 1 AND no_return <= 2) AS n_watch," +
+                " MAX(__active) AS n_active" +
                 " FROM agg WHERE no_return >= 1", s, e).get(0);
+        // active（窗口内在册学生数）与主聚合同源，直接取，省一次 190 万行扫描
+        r.put("active", t.get("n_active"));
         r.put("hi", t.get("n_hi")); r.put("mid", t.get("n_mid")); r.put("watch", t.get("n_watch"));
         r.put("onLeave", jt.queryForObject(
                 "SELECT COUNT(*) FROM usr_gxai.t_yzsfw_xsqjb WHERE kssj <= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD') AND jssj >= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD')", Long.class));
+        r.put("rules", rules("noReturnHi", 8, "noReturnMidLo", 3, "noReturnMidHi", 7, "watchLo", 1, "watchHi", 2));
         return Result.success(r);
     }
 
@@ -183,7 +194,6 @@ public class SceneInsightController {
         Map<String, Object> r = new HashMap<>();
         r.put("range", "学期 " + term + "（数仓成绩数据截至该学期，之后未再同步）");
         r.put("dataDate", term);
-        r.put("active", jt.queryForObject("SELECT COUNT(DISTINCT xh) FROM usr_gxai.t_bzks_kscj WHERE xnxqid = ? AND isdel = '0'", Long.class, term));
         Map<String, Object> t = jt.queryForList(
                 "WITH g AS (SELECT xh AS xgh, COUNT(*) FILTER (WHERE zcj < 60) AS fail_cnt, ROUND(AVG(zcj),1) AS avg_score, COUNT(*) AS courses" +
                 " FROM usr_gxai.t_bzks_kscj WHERE xnxqid = ? AND isdel = '0' GROUP BY xh)" +
@@ -193,6 +203,8 @@ public class SceneInsightController {
                 " COUNT(*) FILTER (WHERE fail_cnt = 1 AND avg_score < 65) AS n_watch FROM g", term).get(0);
         r.put("hi", t.get("n_hi")); r.put("mid", t.get("n_mid")); r.put("watch", t.get("n_watch"));
         r.put("eligible", t.get("n_total"));
+        r.put("active", t.get("n_total"));   // active 与 eligible 同源（该学期有成绩学生数），省一次扫描
+        r.put("rules", rules("failHi", 3, "failMid", 2, "watchFail", 1, "watchAvg", 65));
         return Result.success(r);
     }
 
@@ -259,6 +271,7 @@ public class SceneInsightController {
                 half1s, half1e, half2s, e, ds, de).get(0);
         r.put("hi", t.get("n_hi")); r.put("mid", t.get("n_mid")); r.put("watch", t.get("n_watch"));
         r.put("eligible", t.get("n_total"));
+        r.put("rules", rules("dropHi", 60, "dropMidLo", 40, "noReturnHi", 3));
         return Result.success(r);
     }
 
@@ -589,8 +602,14 @@ public class SceneInsightController {
                     emitter.complete();
                 } catch (Exception e) {
                     try {
-                        emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error")
-                                .data("ai_unavailable"));
+                        if (e instanceof com.wxut.agentplaza.exception.ContextExceededException) {
+                            // 上下文超长：发结构化 error 事件（code=context_exceeded），不透传上游原始报错
+                            emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error")
+                                    .data(com.wxut.agentplaza.exception.ContextExceededException.sseData()));
+                        } else {
+                            emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("error")
+                                    .data("ai_unavailable"));
+                        }
                         emitter.complete();
                     } catch (Exception ignore) {}
                 }
@@ -757,12 +776,20 @@ public class SceneInsightController {
             hasWhere = true;
         }
         if (q != null && !q.trim().isEmpty()) { String t = q.trim().replace("'", "''"); outer.append(hasWhere ? " AND" : " WHERE").append(" (xgh LIKE '%").append(t).append("%' OR name LIKE '%").append(t).append("%')"); }
-        Long total = jt.queryForObject("SELECT COUNT(*) FROM (" + sig + " SELECT * FROM sig" + outer + ") t",
-                Long.class, h1s, h1e, h2s, e, ds, de);
         int offset = (page - 1) * size;
+        // 合并 count+分页：同一重聚合 sig 只跑一次（COUNT(*) OVER() 顺带取总数）；末尾补 id 保证同分翻页稳定。
         List<Map<String, Object>> rows = jt.queryForList(
-                sig + " SELECT xgh AS id, name, college, grade, level, drop_pct AS m1, no_return AS m2, (drop_pct + no_return * 10) AS score, (drop_pct + no_return * 10) AS risk_score FROM sig" +
-                outer + " ORDER BY CASE level WHEN 'hi' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, risk_score DESC LIMIT " + size + " OFFSET " + offset, h1s, h1e, h2s, e, ds, de);
+                sig + " SELECT * FROM (SELECT xgh AS id, name, college, grade, level, drop_pct AS m1, no_return AS m2, (drop_pct + no_return * 10) AS score, (drop_pct + no_return * 10) AS risk_score, COUNT(*) OVER() AS __total FROM sig" +
+                outer + ") ranked ORDER BY CASE level WHEN 'hi' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, risk_score DESC, id LIMIT " + size + " OFFSET " + offset, h1s, h1e, h2s, e, ds, de);
+        long total;
+        if (!rows.isEmpty()) {
+            total = ((Number) rows.get(0).get("__total")).longValue();
+            for (Map<String, Object> m : rows) m.remove("__total");
+        } else {
+            Long t = jt.queryForObject("SELECT COUNT(*) FROM (" + sig + " SELECT * FROM sig" + outer + ") t",
+                    Long.class, h1s, h1e, h2s, e, ds, de);
+            total = t == null ? 0L : t;
+        }
         Map<String, Object> r = new HashMap<>();
         r.put("total", total); r.put("records", rows);
         return r;
@@ -782,11 +809,19 @@ public class SceneInsightController {
             outer.append(hasWhere ? " AND" : " WHERE").append(" (xgh LIKE '%").append(t).append("%' OR name LIKE '%").append(t).append("%')");
         }
         Object[] params = p2 != null ? new Object[]{p1, p2} : new Object[]{p1};
-        Long total = jt.queryForObject("SELECT COUNT(*) FROM (" + sig + " SELECT * FROM sig" + outer + ") t", Long.class, params);
         int offset = (page - 1) * size;
+        // 合并 count+分页：同一重聚合 sig 只跑一次（COUNT(*) OVER() 顺带取总数）；末尾补 id 保证同分翻页稳定。
         List<Map<String, Object>> rows = jt.queryForList(
-                sig + " SELECT * FROM (SELECT " + selectCols + " FROM sig" + outer + ") ranked" +
-                " ORDER BY CASE level WHEN 'hi' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, COALESCE(risk_score, score) DESC LIMIT " + size + " OFFSET " + offset, params);
+                sig + " SELECT * FROM (SELECT " + selectCols + ", COUNT(*) OVER() AS __total FROM sig" + outer + ") ranked" +
+                " ORDER BY CASE level WHEN 'hi' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, COALESCE(risk_score, score) DESC, id LIMIT " + size + " OFFSET " + offset, params);
+        long total;
+        if (!rows.isEmpty()) {
+            total = ((Number) rows.get(0).get("__total")).longValue();
+            for (Map<String, Object> m : rows) m.remove("__total");
+        } else {
+            Long t = jt.queryForObject("SELECT COUNT(*) FROM (" + sig + " SELECT * FROM sig" + outer + ") t", Long.class, params);
+            total = t == null ? 0L : t;
+        }
         Map<String, Object> r = new HashMap<>();
         r.put("total", total); r.put("records", rows);
         return r;
