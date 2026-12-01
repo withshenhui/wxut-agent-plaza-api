@@ -31,7 +31,19 @@ public class IndustryChatService {
     private final SysUserMapper userMapper;
     private final SysCollegeMapper collegeMapper;
     private final FormLlmService llm;
+    private final com.wxut.agentplaza.mapper.AgentMapper agentMapper;
     private final ObjectMapper om = new ObjectMapper();
+
+    /** 名字单一来源=agent.name（后台「智能体管理」可改，全链路传播）；查不到回落默认 */
+    private String agentName() {
+        try {
+            com.wxut.agentplaza.entity.Agent a = agentMapper.selectOne(
+                    new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.wxut.agentplaza.entity.Agent>()
+                            .eq("agent_type", "native-industry").last("LIMIT 1"));
+            if (a != null && a.getName() != null && !a.getName().isEmpty()) return a.getName();
+        } catch (Exception ignore) {}
+        return "行业指令智能体";
+    }
 
     private static final Pattern GREET = Pattern.compile("^(你好|您好|hi|hello|在吗|嗨|哈喽|早上好|中午好|下午好|晚上好)[!！。~～\\s]*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern META = Pattern.compile("(你是谁|你叫什么|介绍一下你|能做什么|有什么功能|怎么用)");
@@ -63,13 +75,14 @@ public class IndustryChatService {
     public void chat(String q, Long userId, SseEmitter emitter) throws Exception {
         SysUser u = userId == null ? null : userMapper.selectById(userId);
         if (u == null) {
-            emitter.send(SseEmitter.event().name("error").data("{\"message\":\"请先登录后使用行业资讯助手\"}"));
+            emitter.send(SseEmitter.event().name("error").data(om.writeValueAsString(
+                    java.util.Collections.singletonMap("message", "请先登录后使用" + agentName()))));
             emitter.complete();
             return;
         }
         if (GREET.matcher(q.trim()).matches() || META.matcher(q).find()) {
             emitter.send(SseEmitter.event().name("tool").data("{\"message\":\"思考中…\"}"));
-            String intro = "你好呀～我是**行业资讯助手**。我按学校专业集群聚合行业公开资讯（智能制造、物联网、集成电路、机器人与具身智能等），"
+            String intro = "你好呀～我是**" + agentName() + "**。我按学校专业集群聚合行业公开资讯（智能制造、物联网、集成电路、机器人与具身智能等），"
                     + "可以帮你查行业动态、政策与技术趋势，并给出**要点综述**，每条都附原文链接。\n\n"
                     + "你可以直接说：\n- “智能制造最近有什么动态”\n- “集成电路本周要闻”\n- “机器人行业最近的政策”";
             for (String piece : intro.split("(?<=。|？|\\n)")) {
@@ -120,7 +133,7 @@ public class IndustryChatService {
             return;
         }
 
-        String sys = "你是无锡职业技术大学的「行业资讯助手」。请基于给定的资讯列表写一段**要点综述**（3-6 句）："
+        String sys = "你是无锡职业技术大学的「" + agentName() + "」。请基于给定的资讯列表写一段**要点综述**（3-6 句）："
                 + "归纳本批资讯的主要动向，引用具体资讯时用 [n] 标注（n 为列表中的序号）。"
                 + "严禁编造列表之外的信息；不要逐条复述标题与摘要（卡片已展示）。"
                 + "最后一句固定为：资讯来自公开行业渠道，仅供参考，以原文为准。直接输出正文，不要标题。";
