@@ -48,6 +48,7 @@ public class SecurityConfig {
                 .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/kb/search").permitAll()
                 .antMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/kb/public-catalog").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/agents/**").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/v1/industry/feed", "/api/v1/industry/news/*").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/categories/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/models/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/colleges/**").permitAll()
