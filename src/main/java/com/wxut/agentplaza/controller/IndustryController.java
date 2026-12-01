@@ -105,4 +105,23 @@ public class IndustryController {
         Map<String, Object> m = feedService.newsById(id);
         return m == null ? Result.error(404, "资讯不存在") : Result.success(m);
     }
+
+    /** P1 域配置读取（后台「域配置」Tab） */
+    @GetMapping("/admin/domains")
+    public Result<List<Map<String, Object>>> adminDomains(Authentication auth) {
+        if (!canAdmin(auth)) return Result.error(403, "没有权限访问行业资讯管理");
+        return Result.success(service.domains());
+    }
+
+    /** P1 域配置整表保存（校验失败400不落库） */
+    @PutMapping("/admin/domains")
+    public Result<List<Map<String, Object>>> saveDomains(@RequestBody List<Map<String, Object>> domains, Authentication auth) {
+        if (!canAdmin(auth)) return Result.error(403, "没有权限访问行业资讯管理");
+        try {
+            service.saveDomains(domains);
+        } catch (IllegalArgumentException e) {
+            return Result.error(400, e.getMessage());
+        }
+        return Result.success(service.domains());
+    }
 }

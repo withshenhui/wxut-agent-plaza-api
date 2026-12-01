@@ -50,6 +50,25 @@ public class IndustryService {
         return null;
     }
 
+    /** P1：域配置整表保存（校验 code 唯一非空、name 非空），写回 sys_config */
+    public void saveDomains(List<Map<String, Object>> domains) {
+        if (domains == null) throw new IllegalArgumentException("域配置不能为空");
+        java.util.Set<String> codes = new java.util.HashSet<String>();
+        for (Map<String, Object> d : domains) {
+            Object code = d.get("code"), name = d.get("name");
+            if (code == null || String.valueOf(code).trim().isEmpty()) throw new IllegalArgumentException("域 code 不能为空");
+            if (name == null || String.valueOf(name).trim().isEmpty()) throw new IllegalArgumentException("域名称不能为空");
+            if (!codes.add(String.valueOf(code))) throw new IllegalArgumentException("域 code 重复: " + code);
+        }
+        try {
+            configService.updateByKey("industry.domains", om.writeValueAsString(domains));
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("域配置序列化失败: " + e.getMessage());
+        }
+    }
+
     /** 资讯检索：domain 可空(全域)；days 时间窗；keyword 标题模糊；分页 */
     public Map<String, Object> searchNews(String domain, String keyword, int days, int page, int size) {
         QueryWrapper<IndNews> w = new QueryWrapper<IndNews>();
