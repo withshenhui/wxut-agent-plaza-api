@@ -33,7 +33,8 @@
      "enabled":true,"gate":"perm","permKey":"teacher.form",
      "defaults":{"user":true,"college_admin":true,"leader":true,"admin":true},
      "children":[
-       {"key":"form","label":"智能填报","enabled":true,"gate":"perm","permKey":"teacher.form","defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}}
+       {"key":"form","label":"智能填报","enabled":true,"gate":"perm","permKey":"teacher.form","defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}},
+       {"key":"industry","label":"行业动态","enabled":true,"gate":"perm","permKey":"industry.view","status":"ready","defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}}
      ]},
     {"key":"kb","label":"知识库中心","group":"工具","kind":"channel","route":"/kb","api":"/api/v1/kb",
      "enabled":true,"gate":"login","permKey":"kb.use","defaults":{"user":true,"college_admin":true,"leader":true,"admin":true}},
