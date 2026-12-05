@@ -54,11 +54,11 @@ public class SecurityConfig {
                 .antMatchers(HttpMethod.GET, "/api/v1/colleges/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/configs/*").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/configs/llm/current-model").permitAll()
-                .antMatchers(HttpMethod.GET, "/api/v1/insight/overview").permitAll()
                 .antMatchers(HttpMethod.POST, "/api/v1/insight/track-chat").permitAll()
                 .antMatchers(HttpMethod.POST, "/api/v1/insight/track-view").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/files/download/**").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/client-builds").permitAll()
+                .antMatchers(HttpMethod.GET, "/api/v1/client-builds/releases").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/client-builds/*/download").permitAll()
                 .antMatchers("/site/**", "/xixibuddy/**").permitAll()
                 .antMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
@@ -81,6 +81,15 @@ public class SecurityConfig {
                 .anyRequest().authenticated()
             .and()
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        // 防点击劫持：默认 DENY；仅当 /v2 页面以 ?emb=1 被同源 iframe 嵌入（管理后台「企微仿真」）
+        // 时放开为 SAMEORIGIN，不影响其它任何响应路径。
+        http.headers().frameOptions().disable();
+        http.headers().addHeaderWriter((request, response) -> {
+            // emb=1 是管理后台「企微仿真」专用的同源 iframe 标记（唯一），其余响应一律 DENY。
+            String qs = request.getQueryString();
+            boolean embed = qs != null && qs.contains("emb=1");
+            response.setHeader("X-Frame-Options", embed ? "SAMEORIGIN" : "DENY");
+        });
         return http.build();
     }
 

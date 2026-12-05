@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/x-icon" href="assets/v2-xixi.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/v2-xixi.png" />
+<title>操作指南 | XixiBuddy</title>
+<style>
+  :root{
+    --bg:#ffffff; --side:#f6f6f7; --line:#e8eaf0;
+    --ink:#12151c; --t2:#3c3c43; --t3:#8a94a3;
+    --accent:#4A6CF7; --accent-d:#3B5AE6; --accent-soft:#eef1ff;
+    --tip-bg:#eef4ff; --tip-bd:#c7d7fe; --tip-tx:#2b4ac7;
+    --warn-bg:#FFFBEB; --warn-bd:#FDE68A; --warn-tx:#92600A;
+    --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:Inter,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--t2);font-size:14.5px;line-height:1.9;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  a:focus-visible,button:focus-visible{outline:2px solid rgba(74,108,247,.5);outline-offset:2px}
+
+  /* 顶栏 */
+  .top{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .top-in{height:58px;display:flex;align-items:center;gap:11px;padding:0 24px;max-width:1240px;margin:0 auto}
+  .top-in img{height:30px;width:auto;object-fit:contain}
+  .top .name{font-size:15.5px;font-weight:700;color:var(--ink)}
+  .top .name .ver{font-style:normal;font-size:10.5px;font-weight:600;color:var(--t3);margin-left:8px;font-family:var(--mono);background:var(--side);border:1px solid var(--line);padding:1px 8px;border-radius:100px;vertical-align:1px}
+  .top .crumb{color:var(--t3);font-size:13px}
+  .top .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .top .lnk{font-size:13px;color:var(--t2);padding:6px 13px;border-radius:100px;transition:all .15s}
+  .top .lnk:hover{background:var(--side);color:var(--ink)}
+  .top .lnk.cta{color:#fff;background:var(--accent);font-weight:600}
+  .top .lnk.cta:hover{background:var(--accent-d)}
+
+  .layout{display:flex;align-items:flex-start;max-width:1240px;margin:0 auto}
+  /* 左侧目录 */
+  .sidebar{width:236px;flex-shrink:0;position:sticky;top:78px;
+    background:var(--side);border-radius:16px;
+    margin:20px 0 24px;max-height:calc(100vh - 122px);overflow-y:auto;
+    padding:24px 16px 30px;scrollbar-width:thin}
+  .side-group{font-size:11.5px;font-weight:700;color:var(--t3);letter-spacing:1px;padding:18px 12px 8px;text-transform:uppercase}
+  .side-group:first-child{padding-top:0}
+  .side-link{display:block;font-size:13.5px;color:var(--t2);padding:8px 12px;border-radius:8px;cursor:pointer;transition:all .14s;user-select:none}
+  .side-link:hover{color:var(--ink);background:rgba(0,0,0,.04)}
+  .side-link.on{color:var(--accent);background:var(--accent-soft);font-weight:600}
+  .side-foot{margin-top:26px;padding:12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--t3);line-height:1.8}
+
+  /* 内容区 */
+  .content{flex:1;min-width:0;padding:40px 56px 90px;max-width:860px}
+  .doc-page{display:none}
+  .doc-page.on{display:block;animation:pg .2s ease both}
+  @keyframes pg{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .doc-page h1{font-size:32px;font-weight:600;color:var(--ink);letter-spacing:-.4px;margin-bottom:8px;line-height:1.3}
+  .doc-page .lead{font-size:15px;color:var(--t3);margin-bottom:26px}
+  .doc-page h2{font-size:21px;font-weight:600;color:var(--ink);margin:36px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+  .doc-page h2:first-of-type{border-top:none;padding-top:0}
+  .doc-page p{margin:10px 0}
+  .doc-page p b{color:var(--ink);font-weight:600}
+  .doc-page code{font-family:var(--mono);font-size:12.5px;background:var(--side);border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--ink)}
+  .steps{margin:12px 0;counter-reset:st;list-style:none}
+  .steps li{counter-increment:st;display:flex;gap:12px;padding:9px 0;font-size:14px;color:var(--t2)}
+  .steps li::before{content:counter(st);flex-shrink:0;width:24px;height:24px;border-radius:50%;background:var(--accent-soft);
+    color:var(--accent);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:3px}
+  .steps li b{color:var(--ink);font-weight:600}
+  .tip{border-radius:11px;padding:11px 15px;font-size:13px;line-height:1.85;margin:14px 0}
+  .tip.b{background:var(--tip-bg);border:1px solid var(--tip-bd);color:var(--tip-tx)}
+  .tip.y{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-tx)}
+  .tip b{font-weight:700}
+  .doc-fig{margin:16px 0 6px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+  .doc-fig img{width:100%;display:block}
+  .doc-fig figcaption{padding:8px 14px;font-size:12px;color:var(--t3);background:var(--side);border-top:1px solid var(--line);line-height:1.7}
+  .kbd{font-family:var(--mono);font-size:11.5px;background:var(--side);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--ink)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin:14px 0}
+  th{text-align:left;background:var(--side);color:var(--ink);font-weight:600;font-size:12.5px;padding:9px 12px;border:1px solid var(--line)}
+  td{padding:9px 12px;border:1px solid var(--line);color:var(--t2)}
+  tr:hover td{background:#fafbfc}
+
+  /* 版本记录 */
+  .rel{border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:16px 0;background:#fff}
+  .rel .rh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .rel h2{border-top:none;padding-top:0;margin:0;font-size:17px;font-family:var(--mono);letter-spacing:0}
+  .rel .tag{font-size:10.5px;font-weight:700;color:var(--accent-d);background:var(--accent-soft);border-radius:100px;padding:2px 9px}
+  .rel .rdt{font-size:11.5px;color:var(--t3);font-family:var(--mono);margin-left:auto}
+  .rel .rn{font-size:13.5px;color:var(--t2);margin:10px 0 14px;line-height:1.9}
+  .rel .rd{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .rel .dl{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:#fff;background:var(--accent);border-radius:100px;padding:7px 15px;transition:background .15s}
+  .rel .dl:hover{background:var(--accent-d)}
+  .rel .dl svg{width:13px;height:13px;flex-shrink:0}
+  .rel .dm{font-size:11.5px;color:var(--t3)}
+
+  /* 本页目录（右侧） */
+  .toc{width:200px;flex-shrink:0;position:sticky;top:98px;padding:0 18px 40px 8px}
+  .toc .t{font-size:11.5px;font-weight:700;color:var(--t3);letter-spacing:1px;margin-bottom:9px}
+  .toc a{display:block;font-size:12.5px;color:var(--t3);padding:4px 0 4px 12px;border-left:1.5px solid var(--line);transition:all .14s}
+  .toc a:hover{color:var(--ink)}
+  .toc a.on{color:var(--accent);border-left-color:var(--accent);font-weight:600}
+  @media (max-width:1080px){.toc{display:none}}
+  @media (max-width:760px){.sidebar{display:none}.content{padding:28px 20px 70px}}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="top-in">
+    <img src="assets/xixi-hero.png" alt="锡锡">
+    <span class="name">XixiBuddy<i class="ver" id="nav-ver"></i></span>
+    <span class="crumb">操作指南</span>
+    <div class="r">
+      <a class="lnk" href="./">返回产品页</a>
+      <a class="lnk cta" href="./#download">下载桌面端</a>
+    </div>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="side-group">入门</div>
+    <a class="side-link on" data-pg="quickstart">快速开始</a>
+    <a class="side-link" data-pg="account">登录与账号</a>
+    <a class="side-link" data-pg="ui">认识界面</a>
+    <div class="side-group">日常使用</div>
+    <a class="side-link" data-pg="plugins">使用插件</a>
+    <a class="side-link" data-pg="skills">常用技巧</a>
+    <a class="side-link" data-pg="faq">常见问题</a>
+    <a class="side-link" data-pg="releases">版本记录</a>
+    <div class="side-foot">操作指南随版本更新<br>由信息化与数据服务中心维护<br>dcc@wxit.edu.cn</div>
+  </aside>
+
+  <main class="content">
+
+    <!-- 快速开始 -->
+    <div class="doc-page on" id="pg-quickstart">
+      <h1>快速开始</h1>
+      <p class="lead">从下载安装到发起第一句对话，大约需要 3 分钟。</p>
+
+      <h2>下载与安装</h2>
+      <ul class="steps">
+        <li><span>回到<a href="./#download" style="color:var(--accent)">产品页</a>「下载桌面端」区域，页面会自动识别你的操作系统并高亮推荐版本。</span></li>
+        <li><span>点击<b>「下载安装包」</b>，浏览器开始下载（macOS 为 .dmg，Windows 为 .exe 安装程序）。</span></li>
+        <li><span>下载完成后打开安装包：<b>macOS</b> 将 XixiBuddy 拖入「应用程序」文件夹；<b>Windows</b> 按安装向导下一步即可。</span></li>
+        <li><span>在启动台 / 开始菜单找到 <b>XixiBuddy</b>，点击打开。</span></li>
+      </ul>
+      <div class="tip y"><b>首次打开提示：</b>macOS 若提示"无法验证开发者"或"Apple 无法验证 XixiBuddy 是否包含恶意软件"，属正常安全拦截（本客户端由学校自行构建、未做 Apple 公证，并非含恶意代码），按 <a data-jump="faq" style="color:var(--accent);cursor:pointer">常见问题 → macOS 提示"Apple 无法验证"</a> 放行一次即可。当前最新版本 <b id="gb-ver">正在获取…</b>，由信息化与数据服务中心统一发布。</div>
+      <figure class="doc-fig"><img src="assets/g-download.webp" alt="产品页下载区"><figcaption>产品页「下载桌面端」区域：页面自动识别你的操作系统并高亮推荐版本</figcaption></figure>
+
+      <h2>发起第一句对话</h2>
+      <ul class="steps">
+        <li><span>打开 XixiBuddy，进入问候界面，底部是输入框。</span></li>
+        <li><span>输入你的问题或任务，例如 <code>帮我查一下机械学院今年的科研立项情况</code>，回车发送。</span></li>
+        <li><span>锡锡会自动挑选合适的插件与工具，对话中可以看到<b>调用轨迹</b>（检索了什么、核对了什么），完成后给出结果。</span></li>
+      </ul>
+      <div class="tip b"><b>提示：</b>问数据时尽量说清「哪个学院 / 哪项指标 / 什么时间范围」，回答会更精准。更多技巧见「常用技巧」章节。</div>
+      <figure class="doc-fig"><img src="assets/g-ask.webp" alt="第一次对话效果"><figcaption>一次真实问答：左侧为会话面板，问题发出后自动调用插件，回答附统计口径与全院对比表</figcaption></figure>
+
+      <h2>下一步</h2>
+      <p>了解<b><a data-jump="account" style="color:var(--accent);cursor:pointer">登录与账号</a></b>以解锁完整数据权限，或继续阅读<b><a data-jump="ui" style="color:var(--accent);cursor:pointer">认识界面</a></b>。</p>
+    </div>
+
+    <!-- 登录与账号 -->
+    <div class="doc-page" id="pg-account">
+      <h1>登录与账号</h1>
+      <p class="lead">使用学校统一身份认证登录，与教务、OA 等校内系统同一套账号。</p>
+
+      <h2>统一身份认证登录</h2>
+      <ul class="steps">
+        <li><span>点击界面中的<b>「登录」</b>入口，会跳转到学校统一身份认证页面。</span></li>
+        <li><span>输入你的<b>工号（教职工）或学号（学生）</b>与密码完成认证。</span></li>
+        <li><span>认证成功后自动回到 XixiBuddy，界面右上角显示你的姓名，即已登录。</span></li>
+      </ul>
+
+      <h2>登录带来了什么</h2>
+      <p>登录后，锡锡可以基于<b>你的角色与数据权限</b>回答更具体的问题——例如教师可查询本人课表与科研数据，学工人员可查看所辖班级的学生动态。未登录时也可以使用基础问答，但涉及个人与校内业务数据的能力需要登录后使用。</p>
+      <div class="tip y"><b>数据权限说明：</b>你能看到的数据范围由学校统一配置的角色决定，与你在其他校内系统中一致；不要将个人账号借给他人使用。</div>
+
+      <h2>退出登录</h2>
+      <p>点击界面右上角姓名旁的<b>「退出登录」</b>即可。退出后回到访客状态，历史会话仍保留在本机。</p>
+    </div>
+
+    <!-- 认识界面 -->
+    <div class="doc-page" id="pg-ui">
+      <h1>认识界面</h1>
+      <p class="lead">XixiBuddy 的界面围绕「会话」组织：左侧管会话，中间是对话，每一步执行过程都可见。</p>
+
+      <h2>会话面板（左侧）</h2>
+      <p>点击左上角图标可展开会话面板：<b>「新会话」</b>开始一段全新对话；历史会话按时间排列，点击即可回看与继续。<code>⌘ N</code>（Windows 为 <code>Ctrl N</code>）可以快速新建会话。</p>
+
+      <h2>对话区（中间）</h2>
+      <p>底部输入框发送问题。锡锡执行任务时，你会看到<b>工具调用轨迹</b>——它检索了哪些数据、调用了哪些插件、每一步是否完成。任务结束后给出结果；涉及数据的回答会注明数据来源与统计口径。</p>
+      <figure class="doc-fig"><img src="assets/g-trace.webp" alt="轨迹视图"><figcaption>切换到「轨迹」标签，可以看到每一步调用了哪些插件与工具、各自返回了什么</figcaption></figure>
+
+      <h2>工作区</h2>
+      <p>工作区是锡锡的工作环境（默认工作区已内置常用插件与校园人设）。在界面顶部可以切换工作区，例如切换到「信息化建设」专项工作区处理特定任务。</p>
+
+      <h2>更多能力入口</h2>
+      <p>顶栏的<b>「插件」</b>进入插件面板管理已安装插件；<b>「自动化任务」</b>可以查看与发起后台批量任务；<b>「代码评审」</b>面向有开发任务的同学与教师。</p>
+    </div>
+
+    <!-- 使用插件 -->
+    <div class="doc-page" id="pg-plugins">
+      <h1>使用插件</h1>
+      <p class="lead">插件是 XixiBuddy 能力的基本单元：装上即用、卸载即走，市场由信息中心统一维护。</p>
+
+      <h2>打开插件市场</h2>
+      <ul class="steps">
+        <li><span>点击顶栏<b>「插件」</b>进入插件面板。</span></li>
+        <li><span>浏览分类：<b>全校智能问答</b>、<b>学院智能体</b>（10 个学院各一个）、<b>制度分类速查</b>、<b>办公效率</b>（含校园 PPT 模板）。</span></li>
+        <li><span>点击插件卡片上的<b>「安装」</b>，几秒后即出现在你的可用插件列表中。</span></li>
+      </ul>
+      <figure class="doc-fig"><img src="assets/g-market.webp" alt="插件市场发现页"><figcaption>插件市场「发现」标签：按官方 / 校园 / 办公效率等标签浏览，点击「安装」即装即用</figcaption></figure>
+
+      <h2>常用插件推荐</h2>
+      <table>
+        <tr><th>插件</th><th>用途</th><th>适合谁</th></tr>
+        <tr><td><b>全校智能问答</b></td><td>跨学院的全校数据与校情查询</td><td>所有人</td></tr>
+        <tr><td><b>学院智能体</b></td><td>本学院的专属数据深度问答</td><td>学院师生</td></tr>
+        <tr><td><b>制度分类速查</b></td><td>校纪校规与办事流程，回答附原文出处</td><td>所有人</td></tr>
+        <tr><td><b>校园 PPT 模板</b></td><td>校内规范版式的汇报模板生成</td><td>经常做汇报的你</td></tr>
+      </table>
+      <figure class="doc-fig"><img src="assets/g-installed.webp" alt="已安装插件视图"><figcaption>插件面板「已安装」视图：查看与管理当前启用的插件，点击卡片可卸载</figcaption></figure>
+
+      <h2>卸载与更新</h2>
+      <p>在插件面板中点击插件卡片即可<b>卸载</b>；插件有新版本时市场会提示更新，更新即时生效、无需重启应用。</p>
+      <div class="tip b"><b>部门定制插件：</b>各部门 / 学院如需上架专属插件，联系信息化与数据服务中心（dcc@wxit.edu.cn）走审核上架流程，上架后全校或指定范围自动可见。</div>
+    </div>
+
+    <!-- 常用技巧 -->
+    <div class="doc-page" id="pg-skills">
+      <h1>常用技巧</h1>
+      <p class="lead">几个小技巧，让锡锡的回答又快又准。</p>
+
+      <h2>问数据的正确姿势</h2>
+      <p>把<b>范围、指标、时间</b>说清楚，一次问到位：</p>
+      <p><code>帮我查一下物联网学院 2025-2026-1 学期的大一学生消费总额与人均</code> ✅</p>
+      <p><code>帮我查一下消费情况</code> ❌（缺少学院与时间范围，需要多轮追问）</p>
+
+      <h2>让锡锡帮你写文档</h2>
+      <p>写通知、总结、汇报这类似的结构化文档时，<b>按行给出要点</b>，AI 会逐条展开成文：</p>
+      <p><code>帮我写一份实验室安全检查的通知，要点：<br>4月10日至20日开展全校区检查<br>重点检查危化品与用电安全<br>各学院4月8日前提交自查表</code></p>
+      <p>生成后你可以继续说「语气更严肃一些」或「压缩到 300 字」反复调整。</p>
+
+      <h2>多会话管理</h2>
+      <p>不同任务开不同会话（<code>⌘ N</code> 新建），会话之间互不干扰；历史会话可随时回看。建议一个学期任务一个会话，方便追溯。</p>
+
+      <h2>对结果不满意？</h2>
+      <p>直接告诉锡锡哪里不对，例如「这个数字好像不对，帮我重新核对横向经费」——它会带着你的质疑重新检索与核对。</p>
+    </div>
+
+    <!-- 常见问题 -->
+    <div class="doc-page" id="pg-faq">
+      <h1>常见问题</h1>
+      <p class="lead">遇到问题先看这里，大部分都有解。</p>
+
+      <h2>无法登录或一直跳转认证页？</h2>
+      <p>①确认账号密码在教务 / OA 等系统可以正常登录；②检查网络是否已连接校园网或 VPN；③如仍失败，联系信息中心 <code>dcc@wxit.edu.cn</code>。</p>
+
+      <h2>回答里的数据不对？</h2>
+      <p>先核对问法（学院 / 时间 / 指标是否说清）；若确认数据有误，请在对话中指出并重新提问，同时建议通过信息中心反馈，以便核查数据源。</p>
+
+      <h2>安装包下载失败？</h2>
+      <p>①刷新产品页重新点击下载；②检查浏览器下载设置；③校园网内下载速度更稳定。仍失败请联系信息中心。</p>
+
+      <h2>macOS 提示"Apple 无法验证 XixiBuddy"？</h2>
+      <p>这是 macOS 的 Gatekeeper 安全机制：XixiBuddy 由信息化与数据服务中心自行构建、未购买 Apple 开发者公证，首次从网络下载的安装包会被系统加上隔离标记并拦截，<b>并非软件含有恶意代码</b>。按下面任一方法放行一次即可，之后正常双击打开。</p>
+      <ul class="steps">
+        <li><span><b>方法一（推荐，各版本 macOS 通用）：</b>先双击打开 XixiBuddy 触发拦截提示，点「完成 / 好」关闭；再打开 <b>系统设置 → 隐私与安全性</b>，向下滚动到「安全性」区域，会看到"已阻止 XixiBuddy…"一行，点击右侧 <b>「仍要打开」</b>，在确认框中再点「仍要打开」并输入开机密码 / 触控 ID 即可。</span></li>
+        <li><span><b>方法二（终端一条命令）：</b>打开「终端」，粘贴执行 <code>xattr -cr /Applications/XixiBuddy.app</code>（若安装在其他位置请替换为实际路径），回车后无报错即清除隔离标记，再双击打开。</span></li>
+        <li><span><b>方法三（macOS Sonoma 及更早版本）：</b>在「应用程序」中<b>右键（或按住 Control 点击）XixiBuddy → 打开</b>，在弹出框中点「打开」。macOS Sequoia（15）及以上已取消右键放行，请改用方法一。</span></li>
+      </ul>
+      <div class="tip y"><b>说明：</b>① 重新压缩 / 重新打包安装包不能解决——隔离标记是浏览器下载时加上的，重新下载仍会带上；② 当前 macOS 安装包为 Apple Silicon（arm64）版本，Intel 芯片的 Mac 需另行获取 x64 安装包；③ 放行一次后系统会记住，后续版本更新若再被拦截，重复方法一即可。仍无法打开请联系信息中心 <code>dcc@wxit.edu.cn</code>。</div>
+
+      <h2>为什么我不能查某个学院的数据？</h2>
+      <p>数据权限由学校统一配置、与你的角色一致。如工作需要更多数据范围，请由部门向信息中心提交权限申请。</p>
+
+      <h2>卸载后重新安装，历史会话还在吗？</h2>
+      <p>历史会话保存在本机，重新安装后仍会保留；如需彻底清除，请卸载前在会话面板中手动删除。</p>
+
+      <div class="tip b"><b>还有其他问题？</b>联系信息化与数据服务中心：dcc@wxit.edu.cn（工作日 8:30–17:00）。</div>
+    </div>
+
+    <!-- 版本记录 -->
+    <div class="doc-page" id="pg-releases">
+      <h1>版本记录</h1>
+      <p class="lead">每个版本的更新说明都在这里，可直接下载对应版本的安装包。</p>
+      <div id="rel-list"><p style="color:var(--t3)">正在获取版本信息…</p></div>
+      <div class="tip b"><b>说明：</b>安装包与产品页下载区同源，由信息化与数据服务中心统一发布；macOS 首次打开若被系统拦截，见<a data-jump="faq" style="color:var(--accent);cursor:pointer">常见问题 → macOS 提示"Apple 无法验证"</a>。</div>
+    </div>
+
+  </main>
+
+  <aside class="toc">
+    <div class="t">本页目录</div>
+    <div id="toc-list"></div>
+  </aside>
+</div>
+
+<script>
+var PAGES = ['quickstart', 'account', 'ui', 'plugins', 'skills', 'faq', 'releases'];
+var TITLES = { quickstart: '快速开始', account: '登录与账号', ui: '认识界面', plugins: '使用插件', skills: '常用技巧', faq: '常见问题', releases: '版本记录' };
+var CURPAGE = 'quickstart';
+
+function $(id) { return document.getElementById(id); }
+
+function openPage(key) {
+  CURPAGE = key;
+  PAGES.forEach(function (k) {
+    $('pg-' + k).classList.toggle('on', k === key);
+  });
+  document.querySelectorAll('.side-link').forEach(function (a) {
+    a.classList.toggle('on', a.getAttribute('data-pg') === key);
+  });
+  renderToc(key);
+  window.scrollTo(0, 0);
+}
+
+function renderToc(key) {
+  var page = $('pg-' + key);
+  var list = $('toc-list');
+  list.innerHTML = '';
+  page.querySelectorAll('h2').forEach(function (h, i) {
+    var a = document.createElement('a');
+    a.textContent = h.textContent;
+    a.href = 'javascript:void(0)';
+    a.onclick = function () { h.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    list.appendChild(a);
+  });
+}
+
+document.querySelectorAll('.side-link').forEach(function (a) {
+  a.addEventListener('click', function () { openPage(a.getAttribute('data-pg')); });
+});
+document.querySelectorAll('[data-jump]').forEach(function (a) {
+  a.addEventListener('click', function () { openPage(a.getAttribute('data-jump')); });
+});
+
+/* 初始化：默认章节与 hash 指定章节 */
+(function () {
+  var h = location.hash.replace('#', '').replace(/^pg-/, '');
+  openPage(PAGES.indexOf(h) >= 0 ? h : 'quickstart');
+})();
+
+/* 版本号 + 版本记录：从 AI中台「客户端管理」动态获取 */
+function relEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function relSize(n) {
+  if (!n) return '';
+  if (n > 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+  if (n > 1048576) return (n / 1048576).toFixed(1) + ' MB';
+  return Math.round(n / 1024) + ' KB';
+}
+function relPlat(b) {
+  var p = b.platform === 'mac' ? 'macOS' : (b.platform === 'win' || b.platform === 'windows') ? 'Windows' : (b.platform || '未知平台');
+  var a = b.arch || '';
+  if (b.platform === 'mac') a = a === 'arm64' ? 'Apple Silicon' : a === 'x64' ? 'Intel' : a;
+  return p + (a ? ' · ' + a : '');
+}
+function renderReleases(list) {
+  var box = $('rel-list');
+  if (!box) return;
+  if (!list.length) { box.innerHTML = '<p style="color:var(--t3)">暂无已发布版本，敬请期待。</p>'; return; }
+  var groups = {}, order = [];
+  list.forEach(function (b) {
+    var v = b.version || '未标注';
+    if (!groups[v]) { groups[v] = []; order.push(v); }
+    var key = (b.platform || '') + '|' + (b.arch || '');
+    var dup = groups[v].some(function (x) { return (x.platform || '') + '|' + (x.arch || '') === key; });
+    if (!dup) groups[v].push(b);
+  });
+  order.sort(function (a, b) {
+    var pa = a.split('.'), pb = b.split('.');
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var d = (parseInt(pb[i], 10) || 0) - (parseInt(pa[i], 10) || 0);
+      if (d) return d;
+    }
+    return 0;
+  });
+  var dlSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  box.innerHTML = order.map(function (v, gi) {
+    var bs = groups[v];
+    var notes = '';
+    for (var i = 0; i < bs.length; i++) { if (bs[i].notes) { notes = bs[i].notes; break; } }
+    notes = notes.replace(new RegExp('^v?' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*正式包)?[：:]\\s*'), '');
+    var head = '<div class="rh"><h2>v' + relEsc(v) + '</h2>' + (gi === 0 ? '<span class="tag">最新版本</span>' : '')
+      + (bs[0].releaseDate ? '<span class="rdt">' + relEsc(bs[0].releaseDate) + '</span>' : '') + '</div>';
+    var body = notes ? '<div class="rn">' + relEsc(notes).replace(/\n/g, '<br>') + '</div>' : '';
+    var dls = '<div class="rd">' + bs.map(function (b) {
+      return '<a class="dl" href="/agent-plaza/api/v1/client-builds/' + b.id + '/download">' + dlSvg + '下载 ' + relEsc(relPlat(b)) + '</a>'
+        + (b.fileSize ? '<span class="dm">' + relSize(b.fileSize) + '</span>' : '');
+    }).join('') + '</div>';
+    return '<div class="rel">' + head + body + dls + '</div>';
+  }).join('');
+  if (CURPAGE === 'releases') renderToc('releases');
+}
+(function () {
+  fetch('/agent-plaza/api/v1/client-builds').then(function (r) { return r.json(); }).then(function (j) {
+    var b = (j.data || [])[0];
+    var v = b ? 'v' + b.version : '';
+    if (!v) return;
+    var nv = document.getElementById('nav-ver');
+    if (nv) nv.textContent = v;
+    var gv = document.getElementById('gb-ver');
+    if (gv) gv.textContent = v;
+  }).catch(function () {
+    var gv = document.getElementById('gb-ver');
+    if (gv) gv.textContent = '见产品页下载区';
+  });
+})();
+/* 版本记录：完整历史（含文件保留的下架版本），与产品页在架列表独立 */
+(function () {
+  fetch('/agent-plaza/api/v1/client-builds/releases').then(function (r) { return r.json(); }).then(function (j) {
+    renderReleases(j.data || []);
+  }).catch(function () {
+    var box = $('rel-list');
+    if (box) box.innerHTML = '<p style="color:var(--t3)">版本信息加载失败，请前往 <a href="./#download" style="color:var(--accent)">产品页下载区</a> 获取安装包。</p>';
+  });
+})();
+</script>
+</body>
+</html>

@@ -92,11 +92,37 @@ public class ClientBuildController {
         return Result.success(out);
     }
 
+    @GetMapping("/releases")
+    @Operation(summary = "版本历史（公开，指南「版本记录」数据源；含文件保留的下架版本）")
+    public Result<List<Map<String, Object>>> releases() {
+        List<ClientBuild> list = mapper.selectList(new LambdaQueryWrapper<ClientBuild>()
+                .orderByDesc(ClientBuild::getId));
+        List<Map<String, Object>> out = new java.util.ArrayList<>();
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd");
+        for (ClientBuild b : list) {
+            if (b.getFilePath() == null || !new File(b.getFilePath()).exists()) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", b.getId());
+            m.put("platform", b.getPlatform());
+            m.put("arch", b.getArch());
+            m.put("version", b.getVersion());
+            m.put("displayName", b.getDisplayName());
+            m.put("fileName", b.getFileName());
+            m.put("fileSize", b.getFileSize());
+            m.put("notes", b.getNotes());
+            m.put("status", b.getStatus());
+            m.put("releaseDate", b.getCreatedAt() == null ? "" : b.getCreatedAt().format(fmt));
+            m.put("downloadUrl", "/api/v1/client-builds/" + b.getId() + "/download");
+            out.add(m);
+        }
+        return Result.success(out);
+    }
+
     @GetMapping("/{id}/download")
-    @Operation(summary = "下载安装包（公开）")
+    @Operation(summary = "下载安装包（公开；下架版本文件保留时仍可下载，供版本记录页获取历史版本）")
     public ResponseEntity<FileSystemResource> download(@PathVariable Long id) throws IOException {
         ClientBuild b = mapper.selectById(id);
-        if (b == null || b.getStatus() == null || b.getStatus() != 1) {
+        if (b == null) {
             return ResponseEntity.notFound().build();
         }
         File f = new File(b.getFilePath());
