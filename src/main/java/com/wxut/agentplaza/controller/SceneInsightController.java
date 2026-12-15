@@ -175,6 +175,8 @@ public class SceneInsightController {
     @Operation(summary = "安全 KPI（观察窗）")
     public Result<Map<String, Object>> safetyOverview(Authentication auth, @RequestParam(defaultValue = "30") int windowDays) {
         gate(auth, "safety");
+        // 数据范围门（2026-12-15 权限审计）：聚合为全校基线，但 none/未关联学院/非学院机构不得直连拉取
+        scoped(auth, null);
         JdbcTemplate jt = jt();
         LocalDate end = latestDormDate(jt);
         LocalDate start = end.minusDays(windowDays);
@@ -302,6 +304,7 @@ public class SceneInsightController {
     @Operation(summary = "学业 KPI（最新有数学期）")
     public Result<Map<String, Object>> academicOverview(Authentication auth) {
         gate(auth, "academic");
+        scoped(auth, null); // 数据范围门，同 safetyOverview
         JdbcTemplate jt = jt();
         String term = latestTerm(jt);
         Map<String, Object> r = new HashMap<>();
@@ -354,6 +357,7 @@ public class SceneInsightController {
     @Operation(summary = "心理关怀 KPI（多信号组合，近30天）")
     public Result<Map<String, Object>> mentalOverview(Authentication auth) {
         gate(auth, "mental");
+        scoped(auth, null); // 数据范围门，同 safetyOverview
         JdbcTemplate jt = jt();
         LocalDate cEnd = latestConsumptionDate(jt);
         String half2s = cEnd.minusDays(14).format(D), e = cEnd.plusDays(1).format(D);

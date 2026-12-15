@@ -113,6 +113,8 @@ public class FundingInsightController {
     public Result<Map<String, Object>> overview(Authentication auth,
             @RequestParam(defaultValue = "30") int windowDays) {
         gate(auth);
+        // 数据范围门（2026-12-15 权限审计）：聚合虽为全校基线，但 none/未关联学院/非学院机构不得直连拉取
+        scopedCollege(auth, null);
         JdbcTemplate jt = jt();
         LocalDate end = latestConsumptionDate(jt);
         LocalDate start = end.minusDays(windowDays);
@@ -172,6 +174,7 @@ public class FundingInsightController {
     public Result<List<Map<String, Object>>> histogram(Authentication auth,
             @RequestParam(defaultValue = "30") int windowDays) {
         gate(auth);
+        scopedCollege(auth, null); // 数据范围门，同 overview
         JdbcTemplate jt = jt();
         LocalDate end = latestConsumptionDate(jt);
         LocalDate start = end.minusDays(windowDays);
