@@ -83,6 +83,9 @@ public class SecurityConfig {
                 .antMatchers(HttpMethod.PUT, "/api/v1/users/profile", "/api/v1/users/password").authenticated()
                 .antMatchers("/api/v1/users/**").access("@authz.has('admin.user')")
                 .antMatchers("/api/v1/logs/**").access("@authz.has('admin.log')")
+                // 对话配额：按人明细（与用量统计页同键）/ 用户列表今日用量（与用户管理同键）；/quota/me 走 anyRequest 登录兜底
+                .antMatchers("/api/v1/admin/quota/usage/today").access("@authz.has('admin.user')")
+                .antMatchers("/api/v1/admin/quota/usage").access("@authz.has('admin.dashboard')")
                 // 配置写权限按 key 细分在 SysConfigController 内校验（admin.config，或 admin.user 管理角色默认矩阵 v2.features/rbac.data_scope）
                 .antMatchers(HttpMethod.PUT, "/api/v1/configs/**").authenticated()
                 .antMatchers(HttpMethod.DELETE, "/api/v1/files/**").access("@authz.has('admin.file')")
