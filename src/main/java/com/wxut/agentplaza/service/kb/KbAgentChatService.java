@@ -2,15 +2,19 @@ package com.wxut.agentplaza.service.kb;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.wxut.agentplaza.entity.Agent;
+import com.wxut.agentplaza.entity.AgentChatLog;
 import com.wxut.agentplaza.entity.Kb;
 import com.wxut.agentplaza.entity.SysUser;
+import com.wxut.agentplaza.mapper.AgentChatLogMapper;
 import com.wxut.agentplaza.mapper.AgentMapper;
 import com.wxut.agentplaza.mapper.KbMapper;
 import com.wxut.agentplaza.mapper.SysUserMapper;
+import com.wxut.agentplaza.service.PermissionService;
 import com.wxut.agentplaza.service.form.FormLlmService;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,12 +31,17 @@ public class KbAgentChatService {
     private final SysUserMapper userMapper;
     private final KbSearchService searchService;
     private final FormLlmService llm;
+    private final PermissionService permissionService;
+    private final AgentChatLogMapper chatLogMapper;
 
     public KbAgentChatService(AgentMapper agentMapper, KbMapper kbMapper, SysUserMapper userMapper,
-                              KbSearchService searchService, FormLlmService llm) {
+                              KbSearchService searchService, FormLlmService llm,
+                              PermissionService permissionService, AgentChatLogMapper chatLogMapper) {
         this.agentMapper = agentMapper; this.kbMapper = kbMapper;
         this.userMapper = userMapper; this.searchService = searchService;
         this.llm = llm;
+        this.permissionService = permissionService;
+        this.chatLogMapper = chatLogMapper;
     }
 
     public static class Citation {
@@ -41,6 +50,7 @@ public class KbAgentChatService {
     }
 
     public void chat(Long agentId, String q, Long userId, SseEmitter emitter) {
+        long t0 = System.currentTimeMillis();
         try {
             Agent agent = agentMapper.selectById(agentId);
             if (agent == null || !"native-rag".equals(agent.getAgentType())) {
@@ -49,23 +59,70 @@ public class KbAgentChatService {
                 return;
             }
 
-            // resolve KBs: manual kb_ids + asker's dept KB (auto-bind)
-            List<Long> kbIds = new ArrayList<Long>();
+            boolean userAgent = agent.getOwnerUserId() != null;
+            SysUser asker = userId == null ? null : userMapper.selectById(userId);
+            boolean manage = userId != null && permissionService.has(userId, "kb.manage");
+            if (userAgent) {
+                boolean published = "published".equals(agent.getPublishStatus());
+                boolean owner = userId != null && userId.equals(agent.getOwnerUserId());
+                if (asker == null) {
+                    sendChatError(emitter, "请先登录后使用该智能体");
+                    return;
+                }
+                if (!published && !owner) {
+                    sendChatError(emitter, "该智能体尚未公开，暂不可用");
+                    return;
+                }
+                if (agent.getStatus() != null && agent.getStatus() == 0 && !owner) {
+                    sendChatError(emitter, "该智能体已下架");
+                    return;
+                }
+                // 开放范围=仅本学院：非创建者须与生效学院一致才可使用
+                if (published && !owner && "college".equals(agent.getScopeType())) {
+                    Integer askerCollege = asker.getCollegeId();
+                    Integer scopedCollege = agent.getScopeCollegeId();
+                    if (askerCollege == null || scopedCollege == null || !scopedCollege.equals(askerCollege)) {
+                        sendChatError(emitter, "该智能体仅面向本学院开放，你当前不在开放范围内");
+                        return;
+                    }
+                }
+            }
+
+            // resolve KBs
+            List<Long> bound = new ArrayList<Long>();
             if (agent.getKbIds() != null && !agent.getKbIds().trim().isEmpty()) {
                 for (String s : agent.getKbIds().split(",")) {
-                    try { kbIds.add(Long.parseLong(s.trim())); } catch (Exception ignore) {}
+                    try { bound.add(Long.parseLong(s.trim())); } catch (Exception ignore) {}
                 }
             }
-            SysUser asker = userId == null ? null : userMapper.selectById(userId);
-            if (asker != null && asker.getCollegeId() != null) {
-                for (Kb kb : kbMapper.selectList(new QueryWrapper<Kb>()
-                        .eq("visibility", "dept").eq("dept_id", asker.getCollegeId()).eq("status", "ok"))) {
-                    if (!kbIds.contains(kb.getId())) kbIds.add(kb.getId());
+            List<Long> kbIds = new ArrayList<Long>();
+            if (userAgent) {
+                // 用户自建：仅检索勾选的知识库。未上架时按提问人可读范围过滤；
+                // 上架经管理员审核通过后，绑定的个人库/部门库随智能体开放检索（否则他人无法使用该智能体）
+                boolean published = "published".equals(agent.getPublishStatus());
+                for (Long kid : bound) {
+                    Kb kb = kbMapper.selectById(kid);
+                    if (readableBy(kb, asker, manage)
+                            || (published && KbBindingSupport.isPersonalBindable(kb))) {
+                        kbIds.add(kid);
+                    }
                 }
-            }
-            // 公共知识库（is_shared）：学校简介等公共内容对所有智能体生效，自动并入检索范围
-            for (Kb kb : kbMapper.selectList(new QueryWrapper<Kb>().eq("is_shared", 1))) {
-                if (!kbIds.contains(kb.getId())) kbIds.add(kb.getId());
+            } else {
+                // 官方智能体：保留原有自动并入规则（绑定库 + 提问人本部门库 + is_shared 公共库），但补齐可读性过滤
+                for (Long kid : bound) {
+                    Kb kb = kbMapper.selectById(kid);
+                    if (readableBy(kb, asker, manage)) kbIds.add(kid);
+                }
+                if (asker != null && asker.getCollegeId() != null) {
+                    for (Kb kb : kbMapper.selectList(new QueryWrapper<Kb>()
+                            .eq("visibility", "dept").eq("dept_id", asker.getCollegeId()).eq("status", "ok"))) {
+                        if (!kbIds.contains(kb.getId())) kbIds.add(kb.getId());
+                    }
+                }
+                // 公共知识库（is_shared）：学校简介等公共内容对所有智能体生效，自动并入检索范围
+                for (Kb kb : kbMapper.selectList(new QueryWrapper<Kb>().eq("is_shared", 1))) {
+                    if (!kbIds.contains(kb.getId()) && readableBy(kb, asker, manage)) kbIds.add(kb.getId());
+                }
             }
             if (kbIds.isEmpty()) {
                 emitter.send(SseEmitter.event().name("error").data("{\"message\":\"该智能体未绑定知识库\"}"));
@@ -85,6 +142,7 @@ public class KbAgentChatService {
                         emitter.send(SseEmitter.event().name("text")
                                 .data("{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(piece) + "}"));
                     }
+                    logChat(agentId, userId, q, 0, 0, casual.length(), t0, "chitchat", 0);
                     emitter.send(SseEmitter.event().name("done").data("{}"));
                     emitter.complete();
                     return;
@@ -113,9 +171,22 @@ public class KbAgentChatService {
                 ctx.append('[').append(c.no).append("] ").append(body == null ? "" : body).append("\n\n");
             }
 
-            String system = "你是\"" + agent.getName() + "\"，无锡职业技术大学的制度问答智能体。仅依据下面给出的参考资料回答；"
-                    + "回答中用 [编号] 标注每处依据；资料不足以回答时如实说明并建议咨询主管部门。"
-                    + "涉及办理流程按\"条件→材料→流程→部门\"组织回答。";
+            String guard = "仅依据下面给出的参考资料回答；回答中用 [编号] 标注每处依据；资料不足以回答时如实说明，不要编造。";
+            String system;
+            if (userAgent) {
+                String custom = agent.getSystemPrompt() == null ? "" : agent.getSystemPrompt().trim();
+                if (custom.isEmpty()) {
+                    system = "你是\"" + agent.getName() + "\"，无锡职业技术大学的智能问答助手。"
+                            + guard + "资料不足时建议咨询相关部门。";
+                } else {
+                    // 自定义提示词可定义角色与风格，但检索依据与引用底线由平台强制追加，不可覆盖
+                    system = custom + "\n\n" + guard;
+                }
+            } else {
+                system = "你是\"" + agent.getName() + "\"，无锡职业技术大学的制度问答智能体。仅依据下面给出的参考资料回答；"
+                        + "回答中用 [编号] 标注每处依据；资料不足以回答时如实说明并建议咨询主管部门。"
+                        + "涉及办理流程按\"条件→材料→流程→部门\"组织回答。";
+            }
             String user = "参考资料：\n" + ctx + "\n问题：" + q;
 
             // citation event before streaming (frontend renders reference blocks)
@@ -133,14 +204,31 @@ public class KbAgentChatService {
             emitter.send(SseEmitter.event().name("citation").data(cb.toString()));
 
             final SseEmitter em = emitter;
-            llm.chatStream(system, user, new java.util.function.Consumer<String>() {
-                public void accept(String delta) {
-                    try {
-                        em.send(SseEmitter.event().name("text").data(
-                                "{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(delta) + "}"));
-                    } catch (Exception ignore) {}
-                }
-            });
+            String answer;
+            try {
+                answer = llm.chatStream(system, user, new java.util.function.Consumer<String>() {
+                    public void accept(String delta) {
+                        try {
+                            em.send(SseEmitter.event().name("text").data(
+                                    "{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(delta) + "}"));
+                        } catch (Exception ignore) {}
+                    }
+                });
+            } catch (Exception streamErr) {
+                // LLM 失败也要落一条错误日志（不计入未命中，仅计入质量总览的错误量）
+                logChat(agentId, userId, q, hits.size(), citations.size(), 0, t0, "error", 0);
+                throw streamErr;
+            }
+            // 质量中心：落问答日志并把 logId 通过 meta 事件下发（前端据此提交“有帮助/没帮助”反馈）
+            int answerChars = answer == null ? 0 : answer.length();
+            boolean miss = citations.isEmpty() || hits.isEmpty();
+            String status = miss ? "no_hit" : "ok";
+            Long logId = logChat(agentId, userId, q, hits.size(), citations.size(), answerChars, t0, status, miss ? 1 : 0);
+            if (logId != null) {
+                try {
+                    emitter.send(SseEmitter.event().name("meta").data("{\"logId\":" + logId + "}"));
+                } catch (Exception ignore) {}
+            }
             emitter.send(SseEmitter.event().name("done").data("{}"));
             emitter.complete();
         } catch (Exception e) {
@@ -157,6 +245,54 @@ public class KbAgentChatService {
                 emitter.completeWithError(e);
             }
         }
+    }
+
+    /** 落一条问答质量日志（失败不影响对话主流程）；返回日志 id 供前端反馈绑定。 */
+    private Long logChat(Long agentId, Long userId, String q, int hits, int citations, int answerChars,
+                         long t0, String status, int miss) {
+        try {
+            AgentChatLog row = new AgentChatLog();
+            row.setAgentId(agentId);
+            row.setUserId(userId);
+            String question = q == null ? "" : q.trim();
+            row.setQuestion(question.length() > 1000 ? question.substring(0, 1000) : question);
+            row.setHitCount(hits);
+            row.setCitationCount(citations);
+            row.setAnswerChars(answerChars);
+            row.setLatencyMs((int) Math.min(Integer.MAX_VALUE, System.currentTimeMillis() - t0));
+            row.setStatus(status);
+            row.setMiss(miss);
+            row.setHandled(0);
+            row.setCreatedAt(LocalDateTime.now());
+            chatLogMapper.insert(row);
+            return row.getId();
+        } catch (Exception e) {
+            System.err.println("[chat-log] insert failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** 提问人是否可读该知识库：公开且已审核、本人私有、本部门（或 kb.manage）、他人私有拒绝。 */
+    private static boolean readableBy(Kb kb, SysUser asker, boolean manage) {
+        if (kb == null) return false;
+        boolean owner = asker != null && kb.getOwnerUserId() != null && kb.getOwnerUserId().equals(asker.getId());
+        if (owner) return true;
+        if ("public".equals(kb.getVisibility())) {
+            return "ok".equals(kb.getStatus());
+        }
+        if ("dept".equals(kb.getVisibility())) {
+            if (!"ok".equals(kb.getStatus())) return false;
+            return manage || (asker != null && kb.getDeptId() != null && kb.getDeptId().equals(asker.getCollegeId()));
+        }
+        return false;
+    }
+
+    private static void sendChatError(SseEmitter emitter, String msg) {
+        try {
+            emitter.send(SseEmitter.event().name("error")
+                    .data("{\"message\":\"" + esc(msg) + "\"}"));
+            emitter.complete();
+        } catch (Exception ignore) {}
     }
 
     private static String esc(String s) {
