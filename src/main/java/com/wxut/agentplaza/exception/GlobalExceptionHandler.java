@@ -3,6 +3,7 @@ package com.wxut.agentplaza.exception;
 import com.wxut.agentplaza.common.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,6 +40,13 @@ public class GlobalExceptionHandler {
                 .map(f -> f.getField() + ": " + f.getDefaultMessage())
                 .reduce((a, b) -> a + "; " + b).orElse("参数校验失败");
         return Result.error(400, msg);
+    }
+
+    /** 空/畸形请求体：属客户端错误，回 400 而非落入兜底 500。 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Void> handleUnreadableBody(HttpMessageNotReadableException e) {
+        return Result.error(400, "请求体缺失或格式错误");
     }
 
     @ExceptionHandler(Exception.class)
