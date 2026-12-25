@@ -35,6 +35,7 @@ public class FormLlmService {
     private static final int STREAM_READ_TIMEOUT_MS = 180000;
 
     private final SysConfigService configService;
+    private final com.wxut.agentplaza.service.quota.QuotaService quotaService;
     private final ObjectMapper om = new ObjectMapper();
 
     public static class Cfg {
@@ -57,8 +58,38 @@ public class FormLlmService {
 
     private static String nz(String s) { return s == null ? "" : s.trim(); }
 
+    /** 上游不回 usage 时的兜底估算：字符数 × 1.2（与前端 ctxLimit 同口径）。 */
+    public static long estTokens(String s) {
+        return s == null ? 0 : Math.round(s.length() * 1.2);
+    }
+
+    /** 流式末尾 usage chunk（choices 可空）；无 usage 返回 null。 */
+    public static long[] usageOf(com.fasterxml.jackson.databind.JsonNode evt) {
+        JsonNode u = evt.path("usage");
+        if (u.hasNonNull("prompt_tokens") || u.hasNonNull("completion_tokens")) {
+            return new long[]{ u.path("prompt_tokens").asLong(0), u.path("completion_tokens").asLong(0) };
+        }
+        return null;
+    }
+
+    /** 显式 userId 优先（异步线程必须显式传）；否则尝试 SecurityContext；系统任务取不到 → null 不记账。 */
+    private Long resolveUserId(Long explicit) {
+        if (explicit != null) return explicit;
+        try {
+            org.springframework.security.core.Authentication a =
+                    org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            if (a != null && a.getPrincipal() instanceof Long) return (Long) a.getPrincipal();
+        } catch (Exception ignore) {}
+        return null;
+    }
+
     /** 非流式对话：返回完整文本。失败抛异常，由调用方兜底。 */
     public String chat(String systemPrompt, String userPrompt) throws Exception {
+        return chat(systemPrompt, userPrompt, null);
+    }
+
+    /** 带 userId 重载：答完记账（enabled=false 也记；只记账不预检）。 */
+    public String chat(String systemPrompt, String userPrompt, Long userId) throws Exception {
         Cfg c = cfg();
         if (!c.ready()) throw new IllegalStateException("大模型未配置（sys_config llm.*）");
         ObjectNode body = buildBody(c.model, false, systemPrompt, userPrompt);
@@ -72,7 +103,15 @@ public class FormLlmService {
             JsonNode root = om.readTree(respText);
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode()) throw new IllegalStateException("LLM 返回缺少 content");
-            return content.asText("");
+            String text = content.asText("");
+            long p = root.path("usage").path("prompt_tokens").asLong(0);
+            long cc = root.path("usage").path("completion_tokens").asLong(0);
+            if (p == 0 && cc == 0) {
+                p = estTokens(systemPrompt) + estTokens(userPrompt);
+                cc = estTokens(text);
+            }
+            quotaService.record(resolveUserId(userId), p, cc);
+            return text;
         } finally {
             conn.disconnect();
         }
@@ -83,6 +122,10 @@ public class FormLlmService {
      * 失败抛异常，由调用方兜底。
      */
     public String chatStream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> onDelta) throws Exception {
+        return chatStream(systemPrompt, userPrompt, onDelta, (Long) null);
+    }
+
+    public String chatStream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> onDelta, Long userId) throws Exception {
         Cfg c = cfg();
         if (!c.ready()) throw new IllegalStateException("大模型未配置（sys_config llm.*）");
         ObjectNode body = buildBody(c.model, true, systemPrompt, userPrompt);
@@ -96,6 +139,7 @@ public class FormLlmService {
                 throw httpError(status, readAll(conn.getErrorStream()));
             }
             StringBuilder full = new StringBuilder();
+            final long[] usage = new long[2];
             try (BufferedReader br = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -104,7 +148,10 @@ public class FormLlmService {
                     String data = line.substring(5).trim();
                     if (data.isEmpty() || "[DONE]".equals(data)) continue;
                     try {
-                        JsonNode delta = om.readTree(data).path("choices").path(0).path("delta").path("content");
+                        JsonNode evt = om.readTree(data);
+                        long[] u = usageOf(evt);
+                        if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
+                        JsonNode delta = evt.path("choices").path(0).path("delta").path("content");
                         if (delta.isMissingNode()) continue;
                         String piece = delta.asText("");
                         if (!piece.isEmpty()) {
@@ -116,6 +163,12 @@ public class FormLlmService {
                     }
                 }
             }
+            long p = usage[0], cc = usage[1];
+            if (p == 0 && cc == 0) {
+                p = estTokens(systemPrompt) + estTokens(userPrompt);
+                cc = estTokens(full.toString());
+            }
+            quotaService.record(resolveUserId(userId), p, cc);
             if (full.length() == 0) throw new IllegalStateException("LLM 流式返回为空");
             return full.toString();
         } finally {
@@ -126,6 +179,11 @@ public class FormLlmService {
     /** 双回调流式：onReasoning 收推理模型思考增量，onDelta 收正文增量 */
     public String chatStream(String systemPrompt, String userPrompt,
             java.util.function.Consumer<String> onReasoning, java.util.function.Consumer<String> onDelta) throws Exception {
+        return chatStream(systemPrompt, userPrompt, onReasoning, onDelta, null);
+    }
+
+    public String chatStream(String systemPrompt, String userPrompt,
+            java.util.function.Consumer<String> onReasoning, java.util.function.Consumer<String> onDelta, Long userId) throws Exception {
         Cfg c = cfg();
         if (!c.ready()) throw new IllegalStateException("大模型未配置（sys_config llm.*）");
         ObjectNode body = buildBody(c.model, true, systemPrompt, userPrompt);
@@ -138,6 +196,7 @@ public class FormLlmService {
                 throw httpError(status, readAll(conn.getErrorStream()));
             }
             StringBuilder full = new StringBuilder();
+            final long[] usage = new long[2];
             try (BufferedReader br = new BufferedReader(
                     new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
@@ -146,7 +205,10 @@ public class FormLlmService {
                     String data = line.substring(5).trim();
                     if (data.isEmpty() || "[DONE]".equals(data)) continue;
                     try {
-                        JsonNode choice = om.readTree(data).path("choices").path(0).path("delta");
+                        JsonNode evt = om.readTree(data);
+                        long[] u = usageOf(evt);
+                        if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
+                        JsonNode choice = evt.path("choices").path(0).path("delta");
                         String reason = choice.path("reasoning_content").asText("");
                         if (!reason.isEmpty() && onReasoning != null) onReasoning.accept(reason);
                         String piece = choice.path("content").asText("");
@@ -159,6 +221,12 @@ public class FormLlmService {
                     }
                 }
             }
+            long p = usage[0], cc = usage[1];
+            if (p == 0 && cc == 0) {
+                p = estTokens(systemPrompt) + estTokens(userPrompt);
+                cc = estTokens(full.toString());
+            }
+            quotaService.record(resolveUserId(userId), p, cc);
             if (full.length() == 0) throw new IllegalStateException("LLM 流式返回为空");
             return full.toString();
         } finally {
@@ -166,10 +234,15 @@ public class FormLlmService {
         }
     }
 
-    private ObjectNode buildBody(String model, boolean stream, String systemPrompt, String userPrompt) {
+    public ObjectNode buildBody(String model, boolean stream, String systemPrompt, String userPrompt) {
         ObjectNode body = om.createObjectNode();
         body.put("model", model);
         body.put("stream", stream);
+        if (stream) {
+            // 让上游在流末尾回 usage chunk（OpenAI 兼容协议；不回则估算兜底）
+            ObjectNode so = body.putObject("stream_options");
+            so.put("include_usage", true);
+        }
         ArrayNode msgs = body.putArray("messages");
         if (systemPrompt != null && !systemPrompt.isEmpty()) {
             ObjectNode m = msgs.addObject(); m.put("role", "system"); m.put("content", systemPrompt);
