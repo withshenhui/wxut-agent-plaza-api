@@ -40,8 +40,10 @@ public class SecurityConfig {
                 .antMatchers("/api/v1/sso/entry", "/api/v1/sso/validate").permitAll()
                 .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/feedback").permitAll()
                 .antMatchers("/feedback", "/feedback.html").permitAll()
-                .antMatchers("/api/v1/feedback/list").access("@authz.has('admin.dashboard')")
-                .antMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/feedback/*/status").access("@authz.has('admin.dashboard')")
+                // 尾斜杠变体必须与精确路径同权限：MVC 默认 trailing-slash 路由会把 /list/、/status/
+                // 也送到控制器，漏配变体即落入 anyRequest().authenticated() 形成提权（P-27）。
+                .antMatchers("/api/v1/feedback/list", "/api/v1/feedback/list/").access("@authz.has('admin.dashboard')")
+                .antMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/feedback/*/status", "/api/v1/feedback/*/status/").access("@authz.has('admin.dashboard')")
                 // XixiBuddy 桌面客户端账号协议（token 由控制器自校验，见 DshAccountController）
                 .antMatchers("/auth-api/**", "/api/v0/**", "/dsh/**").permitAll()
                 // XixiBuddy 客户端对话上报（自带 x-dsh-auth-token 校验，不是 JWT）
@@ -69,13 +71,13 @@ public class SecurityConfig {
                 .antMatchers("/", "/index.html", "/assets/**", "/images/**", "/*.js", "/*.css", "/*.png", "/*.svg", "/*.ico", "/*.html").permitAll()
                 .antMatchers("/v2/**").permitAll()
                 .antMatchers("/api/v1/insight/**").authenticated()
-                .antMatchers(HttpMethod.POST, "/api/v1/agents").access("@authz.has('admin.agent')")
+                .antMatchers(HttpMethod.POST, "/api/v1/agents", "/api/v1/agents/").access("@authz.has('admin.agent')")
                 .antMatchers(HttpMethod.PUT, "/api/v1/agents/**").access("@authz.has('admin.agent')")
                 .antMatchers(HttpMethod.DELETE, "/api/v1/agents/**").access("@authz.has('admin.agent')")
-                .antMatchers(HttpMethod.POST, "/api/v1/categories").access("@authz.has('admin.agent')")
+                .antMatchers(HttpMethod.POST, "/api/v1/categories", "/api/v1/categories/").access("@authz.has('admin.agent')")
                 .antMatchers(HttpMethod.PUT, "/api/v1/categories/**").access("@authz.has('admin.agent')")
                 .antMatchers(HttpMethod.DELETE, "/api/v1/categories/**").access("@authz.has('admin.agent')")
-                .antMatchers(HttpMethod.POST, "/api/v1/models").access("@authz.has('admin.model')")
+                .antMatchers(HttpMethod.POST, "/api/v1/models", "/api/v1/models/").access("@authz.has('admin.model')")
                 .antMatchers(HttpMethod.PUT, "/api/v1/models/**").access("@authz.has('admin.model')")
                 .antMatchers(HttpMethod.DELETE, "/api/v1/models/**").access("@authz.has('admin.model')")
                 .antMatchers("/api/v1/llm-price/admin/**").access("@authz.has('admin.model')")
