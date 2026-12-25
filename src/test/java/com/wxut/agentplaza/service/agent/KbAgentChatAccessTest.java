@@ -34,13 +34,14 @@ class KbAgentChatAccessTest {
     @Mock FormLlmService llm;
     @Mock PermissionService permissionService;
     @Mock AgentChatLogMapper chatLogMapper;
+    @Mock com.wxut.agentplaza.service.quota.QuotaService quotaService;
     @Mock SseEmitter emitter;
 
     KbAgentChatService svc;
 
     @BeforeEach
     void setup() {
-        svc = new KbAgentChatService(agentMapper, kbMapper, userMapper, searchService, llm, permissionService, chatLogMapper);
+        svc = new KbAgentChatService(agentMapper, kbMapper, userMapper, searchService, llm, permissionService, chatLogMapper, quotaService);
     }
 
     @Test

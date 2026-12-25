@@ -25,6 +25,7 @@ public class EmploymentChatService {
     private final EmploymentService employmentService;
     private final SysUserMapper userMapper;
     private final FormLlmService llm;
+    private final com.wxut.agentplaza.service.quota.QuotaService quotaService;
     private final com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
 
     private static final String[] JS_CITIES = {"南京", "无锡", "苏州", "徐州", "常州", "南通", "连云港", "淮安", "盐城", "扬州", "镇江", "泰州", "宿迁"};
@@ -52,6 +53,9 @@ public class EmploymentChatService {
             return;
         }
         String studentNo = u.getUsername();
+
+        // 每日 token 配额预检（超额抛 QuotaExceededException → 控制器 catch 发结构化 error）
+        quotaService.assertNotExhausted(userId, u.getRole());
 
         // 寒暄/身份询问：不查库，直接自我介绍
         if (GREET.matcher(q.trim()).matches() || META.matcher(q).find()) {
@@ -121,7 +125,7 @@ public class EmploymentChatService {
                     } catch (Exception ignore) {
                     }
                 }
-            });
+            }, userId);
         } catch (com.wxut.agentplaza.exception.ContextExceededException e) {
             // 上下文超长：发结构化 error 事件（code=context_exceeded），前端渲染友好提示卡，不透传原始报错
             try {

@@ -56,7 +56,8 @@ class IndustryChatEmptyStateTest {
         when(um.selectById(anyLong())).thenReturn(u);
 
         SseEmitter emitter = mock(SseEmitter.class);
-        IndustryChatService chat = new IndustryChatService(svc, um, cm, llm, agentMapper("行业指令智能体"));
+        IndustryChatService chat = new IndustryChatService(svc, um, cm, llm,
+                mock(com.wxut.agentplaza.service.quota.QuotaService.class), agentMapper("行业指令智能体"));
         chat.chat("集成电路今天有什么新闻", 22L, emitter);
 
         ArgumentCaptor<SseEmitter.SseEventBuilder> cap = ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
@@ -86,7 +87,8 @@ class IndustryChatEmptyStateTest {
 
         // 未登录分支：error 文案含动态名
         SseEmitter em1 = mock(SseEmitter.class);
-        IndustryChatService chat = new IndustryChatService(svc, um, cm, llm, agentMapper("行业指令智能体·测试名"));
+        IndustryChatService chat = new IndustryChatService(svc, um, cm, llm,
+                mock(com.wxut.agentplaza.service.quota.QuotaService.class), agentMapper("行业指令智能体·测试名"));
         chat.chat("你好", null, em1);
         ArgumentCaptor<SseEmitter.SseEventBuilder> cap1 = ArgumentCaptor.forClass(SseEmitter.SseEventBuilder.class);
         verify(em1, atLeastOnce()).send(cap1.capture());

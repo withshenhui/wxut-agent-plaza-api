@@ -31,6 +31,7 @@ public class IndustryChatService {
     private final SysUserMapper userMapper;
     private final SysCollegeMapper collegeMapper;
     private final FormLlmService llm;
+    private final com.wxut.agentplaza.service.quota.QuotaService quotaService;
     private final com.wxut.agentplaza.mapper.AgentMapper agentMapper;
     private final ObjectMapper om = new ObjectMapper();
 
@@ -80,6 +81,8 @@ public class IndustryChatService {
             emitter.complete();
             return;
         }
+        // 每日 token 配额预检（超额抛 QuotaExceededException → 控制器 catch 发结构化 error）
+        quotaService.assertNotExhausted(userId, u.getRole());
         if (GREET.matcher(q.trim()).matches() || META.matcher(q).find()) {
             emitter.send(SseEmitter.event().name("tool").data("{\"message\":\"思考中…\"}"));
             String intro = "你好呀～我是**" + agentName() + "**。我按学校专业集群聚合行业公开资讯（智能制造、物联网、集成电路、机器人与具身智能等），"
@@ -148,7 +151,7 @@ public class IndustryChatService {
                     } catch (Exception ignore) {
                     }
                 }
-            });
+            }, userId);
         } catch (com.wxut.agentplaza.exception.ContextExceededException e) {
             try {
                 em.send(SseEmitter.event().name("error").data(com.wxut.agentplaza.exception.ContextExceededException.sseData()));

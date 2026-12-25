@@ -28,8 +28,10 @@ public class EmploymentChatController {
                     chatService.chat(q, uid, emitter);
                 } catch (Exception e) {
                     try {
-                        emitter.send(SseEmitter.event().name("error")
-                                .data("{\"message\":\"" + String.valueOf(e.getMessage()).replace("\"", "'") + "\"}"));
+                        String data = e instanceof com.wxut.agentplaza.exception.QuotaExceededException
+                                ? com.wxut.agentplaza.exception.QuotaExceededException.sseData()
+                                : "{\"message\":\"" + String.valueOf(e.getMessage()).replace("\"", "'") + "\"}";
+                        emitter.send(SseEmitter.event().name("error").data(data));
                         emitter.complete();
                     } catch (Exception ignore) {}
                 }

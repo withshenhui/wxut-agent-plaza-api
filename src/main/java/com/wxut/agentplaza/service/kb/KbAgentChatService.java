@@ -33,15 +33,18 @@ public class KbAgentChatService {
     private final FormLlmService llm;
     private final PermissionService permissionService;
     private final AgentChatLogMapper chatLogMapper;
+    private final com.wxut.agentplaza.service.quota.QuotaService quotaService;
 
     public KbAgentChatService(AgentMapper agentMapper, KbMapper kbMapper, SysUserMapper userMapper,
                               KbSearchService searchService, FormLlmService llm,
-                              PermissionService permissionService, AgentChatLogMapper chatLogMapper) {
+                              PermissionService permissionService, AgentChatLogMapper chatLogMapper,
+                              com.wxut.agentplaza.service.quota.QuotaService quotaService) {
         this.agentMapper = agentMapper; this.kbMapper = kbMapper;
         this.userMapper = userMapper; this.searchService = searchService;
         this.llm = llm;
         this.permissionService = permissionService;
         this.chatLogMapper = chatLogMapper;
+        this.quotaService = quotaService;
     }
 
     public static class Citation {
@@ -87,6 +90,9 @@ public class KbAgentChatService {
                     }
                 }
             }
+
+            // 每日 token 配额预检（enabled=false 只记账不拦截；配额故障 fail-open）
+            quotaService.assertNotExhausted(userId, asker == null ? null : asker.getRole());
 
             // resolve KBs
             List<Long> bound = new ArrayList<Long>();
@@ -135,7 +141,7 @@ public class KbAgentChatService {
             if (isChitchatFast(q)) {
                 emitter.send(SseEmitter.event().name("tool")
                         .data("{\"message\":\"思考中…\"}"));
-                String casual = casualReply(agentName, agent.getDescription(), q, llm);
+                String casual = casualReply(agentName, agent.getDescription(), q, llm, userId);
                 if (casual != null && !casual.trim().isEmpty()) {
                     for (String piece : casual.split("(?<=。|！|？|\\n)")) {
                         if (piece.trim().isEmpty()) continue;
@@ -213,7 +219,7 @@ public class KbAgentChatService {
                                     "{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(delta) + "}"));
                         } catch (Exception ignore) {}
                     }
-                });
+                }, userId);
             } catch (Exception streamErr) {
                 // LLM 失败也要落一条错误日志（不计入未命中，仅计入质量总览的错误量）
                 logChat(agentId, userId, q, hits.size(), citations.size(), 0, t0, "error", 0);
@@ -234,12 +240,15 @@ public class KbAgentChatService {
         } catch (Exception e) {
             // 上下文超长：不抛原始异常，发结构化 error 事件（code=context_exceeded），前端渲染友好提示卡
             boolean ctxExceeded = e instanceof com.wxut.agentplaza.exception.ContextExceededException;
+            boolean quotaExceeded = e instanceof com.wxut.agentplaza.exception.QuotaExceededException;
             try {
                 emitter.send(SseEmitter.event().name("error").data(ctxExceeded
                         ? com.wxut.agentplaza.exception.ContextExceededException.sseData()
-                        : "{\"message\":\"" + esc(e.getMessage()) + "\"}"));
+                        : quotaExceeded
+                            ? com.wxut.agentplaza.exception.QuotaExceededException.sseData()
+                            : "{\"message\":\"" + esc(e.getMessage()) + "\"}"));
             } catch (Exception ignore) {}
-            if (ctxExceeded) {
+            if (ctxExceeded || quotaExceeded) {
                 emitter.complete();
             } else {
                 emitter.completeWithError(e);
@@ -348,7 +357,7 @@ public class KbAgentChatService {
     }
 
     /** 寒暄模式下以智能体身份直接回答（不查知识库） */
-    private String casualReply(String agentName, String agentDesc, String q, FormLlmService llm) {
+    private String casualReply(String agentName, String agentDesc, String q, FormLlmService llm, Long userId) {
         try {
             String sys = "你是\"" + agentName + "\"，无锡职业技术大学的校园智能体"
                     + (agentDesc != null && !agentDesc.isEmpty() ? "（职能：" + agentDesc + "）" : "")
@@ -356,7 +365,7 @@ public class KbAgentChatService {
                     + "先介绍自己是谁（报出名字和职能），再根据用户的话回应；"
                     + "可以提一句你擅长回答学校制度与办事流程问题且答案带原文出处；"
                     + "不要编造具体制度内容（那需要查知识库），不要长篇大论，控制在 3 句话内。";
-            return llm.chat(sys, q);
+            return llm.chat(sys, q, userId);
         } catch (Exception e) {
             return null;
         }
