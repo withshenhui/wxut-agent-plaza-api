@@ -69,6 +69,29 @@ class QuotaControllerTest {
     }
 
     @Test
+    void securityMatchersCoverTrailingSlashAndKeepTodayFirst() throws Exception {
+        // 锁定 SecurityConfig 中后台用量 matcher 形态：today（含尾斜杠变体）在前走 admin.user，
+        // usage/** 兜底走 admin.dashboard，堵住 Spring MVC 默认 trailing-slash 路由的权限绕过。
+        java.nio.file.Path cfg = java.nio.file.Paths.get(
+                "src/main/java/com/wxut/agentplaza/config/SecurityConfig.java");
+        String src = new String(java.nio.file.Files.readAllBytes(cfg), java.nio.charset.StandardCharsets.UTF_8);
+        String todayMatcher = ".antMatchers(\"/api/v1/admin/quota/usage/today\", \"/api/v1/admin/quota/usage/today/\").access(\"@authz.has('admin.user')\")";
+        String usageMatcher = ".antMatchers(\"/api/v1/admin/quota/usage/**\").access(\"@authz.has('admin.dashboard')\")";
+        int todayIdx = src.indexOf(todayMatcher);
+        int usageIdx = src.indexOf(usageMatcher);
+        assertTrue(todayIdx >= 0, "today matcher（含尾斜杠变体，admin.user）必须存在");
+        assertTrue(usageIdx >= 0, "usage/** 兜底 matcher（admin.dashboard）必须存在");
+        assertTrue(todayIdx < usageIdx, "today matcher 必须在 usage/** 之前，避免被兜底吞掉");
+        assertTrue(src.indexOf(".anyRequest()") > usageIdx, "两条 matcher 必须在 anyRequest 之前");
+        // AntPathMatcher 语义核实：/usage/** 覆盖 /usage 本身与尾斜杠/子路径；today 两变体不被吞（顺序在前）。
+        org.springframework.util.AntPathMatcher m = new org.springframework.util.AntPathMatcher();
+        assertTrue(m.match("/api/v1/admin/quota/usage/**", "/api/v1/admin/quota/usage"));
+        assertTrue(m.match("/api/v1/admin/quota/usage/**", "/api/v1/admin/quota/usage/"));
+        assertTrue(m.match("/api/v1/admin/quota/usage/today", "/api/v1/admin/quota/usage/today"));
+        assertTrue(m.match("/api/v1/admin/quota/usage/today/", "/api/v1/admin/quota/usage/today/"));
+    }
+
+    @Test
     void usageDefaultsToLast7DaysAndClampsSize() {
         when(usageMapper.usageAgg(anyString(), anyString(), any(), any(), anyInt(), anyInt())).thenReturn(new ArrayList<>());
         when(usageMapper.usageCount(anyString(), anyString(), any(), any())).thenReturn(0L);

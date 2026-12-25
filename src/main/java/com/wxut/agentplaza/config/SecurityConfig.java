@@ -84,8 +84,10 @@ public class SecurityConfig {
                 .antMatchers("/api/v1/users/**").access("@authz.has('admin.user')")
                 .antMatchers("/api/v1/logs/**").access("@authz.has('admin.log')")
                 // 对话配额：按人明细（与用量统计页同键）/ 用户列表今日用量（与用户管理同键）；/quota/me 走 anyRequest 登录兜底
-                .antMatchers("/api/v1/admin/quota/usage/today").access("@authz.has('admin.user')")
-                .antMatchers("/api/v1/admin/quota/usage").access("@authz.has('admin.dashboard')")
+                // 注意：MVC 默认 trailing-slash 匹配会把 /usage/、/usage/today/ 也路由到控制器，
+                // 故 today 显式含尾斜杠变体且在前，usage/** 兜底覆盖 /usage 本身与一切子路径，防权限绕过。
+                .antMatchers("/api/v1/admin/quota/usage/today", "/api/v1/admin/quota/usage/today/").access("@authz.has('admin.user')")
+                .antMatchers("/api/v1/admin/quota/usage/**").access("@authz.has('admin.dashboard')")
                 // 配置写权限按 key 细分在 SysConfigController 内校验（admin.config，或 admin.user 管理角色默认矩阵 v2.features/rbac.data_scope）
                 .antMatchers(HttpMethod.PUT, "/api/v1/configs/**").authenticated()
                 .antMatchers(HttpMethod.DELETE, "/api/v1/files/**").access("@authz.has('admin.file')")
