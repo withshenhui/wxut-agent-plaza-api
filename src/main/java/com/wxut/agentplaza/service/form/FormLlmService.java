@@ -72,6 +72,16 @@ public class FormLlmService {
         return null;
     }
 
+    /** 流式记账统一口径：usage 缺失时估算兜底后 record；成功/中途异常两路径共用。record 自身吞异常，不影响原异常传播。 */
+    private void recordStreamUsage(Long userId, long[] usage, String systemPrompt, String userPrompt, String fullText) {
+        long p = usage[0], cc = usage[1];
+        if (p == 0 && cc == 0) {
+            p = estTokens(systemPrompt) + estTokens(userPrompt);
+            cc = estTokens(fullText);
+        }
+        quotaService.record(resolveUserId(userId), p, cc);
+    }
+
     /** 显式 userId 优先（异步线程必须显式传）；否则尝试 SecurityContext；系统任务取不到 → null 不记账。 */
     private Long resolveUserId(Long explicit) {
         if (explicit != null) return explicit;
@@ -140,35 +150,38 @@ public class FormLlmService {
             }
             StringBuilder full = new StringBuilder();
             final long[] usage = new long[2];
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (!line.startsWith("data:")) continue;
-                    String data = line.substring(5).trim();
-                    if (data.isEmpty() || "[DONE]".equals(data)) continue;
-                    try {
-                        JsonNode evt = om.readTree(data);
-                        long[] u = usageOf(evt);
-                        if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
-                        JsonNode delta = evt.path("choices").path(0).path("delta").path("content");
-                        if (delta.isMissingNode()) continue;
-                        String piece = delta.asText("");
-                        if (!piece.isEmpty()) {
-                            full.append(piece);
-                            onDelta.accept(piece);
+            try {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty() || "[DONE]".equals(data)) continue;
+                        try {
+                            JsonNode evt = om.readTree(data);
+                            long[] u = usageOf(evt);
+                            if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
+                            JsonNode delta = evt.path("choices").path(0).path("delta").path("content");
+                            if (delta.isMissingNode()) continue;
+                            String piece = delta.asText("");
+                            if (!piece.isEmpty()) {
+                                full.append(piece);
+                                onDelta.accept(piece);
+                            }
+                        } catch (Exception ignore) {
+                            // 单个分片解析失败不影响后续流
                         }
-                    } catch (Exception ignore) {
-                        // 单个分片解析失败不影响后续流
                     }
                 }
+            } catch (Exception e) {
+                // spec §5.3：中途断流/读超时但已捕获 usage → 先记账再原样上抛（上游已消耗 tokens 不漏记）
+                if (usage[0] + usage[1] > 0) {
+                    recordStreamUsage(userId, usage, systemPrompt, userPrompt, full.toString());
+                }
+                throw e;
             }
-            long p = usage[0], cc = usage[1];
-            if (p == 0 && cc == 0) {
-                p = estTokens(systemPrompt) + estTokens(userPrompt);
-                cc = estTokens(full.toString());
-            }
-            quotaService.record(resolveUserId(userId), p, cc);
+            recordStreamUsage(userId, usage, systemPrompt, userPrompt, full.toString());
             if (full.length() == 0) throw new IllegalStateException("LLM 流式返回为空");
             return full.toString();
         } finally {
@@ -197,36 +210,39 @@ public class FormLlmService {
             }
             StringBuilder full = new StringBuilder();
             final long[] usage = new long[2];
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (!line.startsWith("data:")) continue;
-                    String data = line.substring(5).trim();
-                    if (data.isEmpty() || "[DONE]".equals(data)) continue;
-                    try {
-                        JsonNode evt = om.readTree(data);
-                        long[] u = usageOf(evt);
-                        if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
-                        JsonNode choice = evt.path("choices").path(0).path("delta");
-                        String reason = choice.path("reasoning_content").asText("");
-                        if (!reason.isEmpty() && onReasoning != null) onReasoning.accept(reason);
-                        String piece = choice.path("content").asText("");
-                        if (!piece.isEmpty()) {
-                            full.append(piece);
-                            if (onDelta != null) onDelta.accept(piece);
+            try {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty() || "[DONE]".equals(data)) continue;
+                        try {
+                            JsonNode evt = om.readTree(data);
+                            long[] u = usageOf(evt);
+                            if (u != null) { usage[0] = u[0]; usage[1] = u[1]; }
+                            JsonNode choice = evt.path("choices").path(0).path("delta");
+                            String reason = choice.path("reasoning_content").asText("");
+                            if (!reason.isEmpty() && onReasoning != null) onReasoning.accept(reason);
+                            String piece = choice.path("content").asText("");
+                            if (!piece.isEmpty()) {
+                                full.append(piece);
+                                if (onDelta != null) onDelta.accept(piece);
+                            }
+                        } catch (Exception ignore) {
+                            // 单个分片解析失败不影响后续流
                         }
-                    } catch (Exception ignore) {
-                        // 单个分片解析失败不影响后续流
                     }
                 }
+            } catch (Exception e) {
+                // spec §5.3：中途断流/读超时但已捕获 usage → 先记账再原样上抛（上游已消耗 tokens 不漏记）
+                if (usage[0] + usage[1] > 0) {
+                    recordStreamUsage(userId, usage, systemPrompt, userPrompt, full.toString());
+                }
+                throw e;
             }
-            long p = usage[0], cc = usage[1];
-            if (p == 0 && cc == 0) {
-                p = estTokens(systemPrompt) + estTokens(userPrompt);
-                cc = estTokens(full.toString());
-            }
-            quotaService.record(resolveUserId(userId), p, cc);
+            recordStreamUsage(userId, usage, systemPrompt, userPrompt, full.toString());
             if (full.length() == 0) throw new IllegalStateException("LLM 流式返回为空");
             return full.toString();
         } finally {
