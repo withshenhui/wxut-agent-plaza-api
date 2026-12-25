@@ -38,13 +38,18 @@ public class FormFillService {
     });
 
     public SseEmitter stream(Long recordId) {
+        return stream(recordId, null);
+    }
+
+    /** spec §5.3：userId 必须由调用方在请求线程取好显式传入（form-fill 池线程 SecurityContext 为空）。 */
+    public SseEmitter stream(Long recordId, Long userId) {
         FormRecord record = recordMapper.selectById(recordId);
         if (record == null) throw new IllegalArgumentException("填报记录不存在");
         SseEmitter emitter = new SseEmitter(300_000L);
         pool.submit(() -> {
             SafeEmitter se = new SafeEmitter(emitter);
             try {
-                run(record, se);
+                run(record, se, userId);
             } catch (Exception e) {
                 log.error("智能填报：流水线异常 recordId={}", recordId, e);
                 se.send(evt("error", "message", "填报流水线异常：" + e.getMessage()));
@@ -56,6 +61,11 @@ public class FormFillService {
 
     /** 单字段重新生成（叙述字段） */
     public SseEmitter regen(Long recordId, int index) {
+        return regen(recordId, index, null);
+    }
+
+    /** 带 userId 重载：池线程内以显式 userId 记账（spec §5.3）。 */
+    public SseEmitter regen(Long recordId, int index, Long userId) {
         FormRecord record = recordMapper.selectById(recordId);
         if (record == null) throw new IllegalArgumentException("填报记录不存在");
         SseEmitter emitter = new SseEmitter(180_000L);
@@ -67,9 +77,9 @@ public class FormFillService {
                 Map<String, Object> f = fields.get(index);
                 Map<String, Object> profile = warehouse.getProfile(record.getTeacherId(), record.getTeacherName());
                 String khnf = fields.stream().filter(x -> "_khnf".equals(str(x.get("key"))))
-                        .map(x -> str(x.get("val"))).findFirst().orElse(assessYear());
+                        .map(x -> str(x.get("val"))).findFirst().orElse(assessYear(userId));
                 se.send(evt("nstart", "index", index, "label", f.get("label")));
-                String text = narrative(se, index, f, profile, record, khnf);
+                String text = narrative(se, index, f, profile, record, khnf, userId);
                 f.put("val", text);
                 record.setFieldsJson(om.writeValueAsString(fields));
                 record.setFillCount(countFilled(fields));
@@ -109,7 +119,7 @@ public class FormFillService {
 
     // ================= 主流程 =================
 
-    private void run(FormRecord record, SafeEmitter emitter) throws Exception {
+    private void run(FormRecord record, SafeEmitter emitter, Long userId) throws Exception {
         List<Map<String, Object>> fields = readFields(record);
         int total = (int) fields.stream().filter(f -> !"_khnf".equals(str(f.get("key")))).count();
         // 计数字段的显示序号：_khnf 为隐藏字段不计入（显示 0，前端不渲染百分比）
@@ -141,7 +151,7 @@ public class FormFillService {
 
         // 阶段 3：生成内容（先由大模型分析本次填报对应的考核年度）
         emitter.send(evt("stage", "stage", "generate", "state", "live", "text", "大模型分析考核年度…"));
-        String khnf = assessYear();
+        String khnf = assessYear(userId);
         for (int i = 0; i < fields.size(); i++) {
             Map<String, Object> f = fields.get(i);
             if ("_khnf".equals(str(f.get("key")))) {
@@ -186,7 +196,7 @@ public class FormFillService {
                 continue;
             }
             emitter.send(evt("nstart", "index", i, "label", f.get("label")));
-            String text = narrative(emitter, i, f, profile, record, khnf);
+            String text = narrative(emitter, i, f, profile, record, khnf, userId);
             f.put("val", text);
             filled++;
             emitter.send(evt("nend", "index", i, "val", text));
@@ -211,6 +221,11 @@ public class FormFillService {
 
     /** 考核年度：大模型按当前日期与填报场景分析；失败回落「上一个自然年」规则 */
     public String assessYear() {
+        return assessYear(null);
+    }
+
+    /** 带 userId 重载：池线程内以显式 userId 记账（spec §5.3）。 */
+    public String assessYear(Long userId) {
         String today = java.time.LocalDate.now().toString();
         String fallback = String.valueOf(java.time.LocalDate.now().getYear() - 1);
         try {
@@ -219,7 +234,7 @@ public class FormFillService {
                     + "只输出一个四位年份数字，不要任何其他文字。";
             String user = "今天是 " + today + "。教师正在填写《江苏省事业单位工作人员年度考核登记表》。"
                     + "请判断本次填报针对的考核年度，只输出年份数字。";
-            String out = llm.chat(sys, user).replaceAll("[^0-9]", "");
+            String out = llm.chat(sys, user, userId).replaceAll("[^0-9]", "");
             if (out.length() == 4) {
                 int y = Integer.parseInt(out);
                 int now = java.time.LocalDate.now().getYear();
@@ -266,9 +281,9 @@ public class FormFillService {
         throw new IllegalArgumentException("AI 起草失败，请手动填写");
     }
 
-    /** 叙述字段：优先 LLM 流式起草；失败回落事实拼装 */
+    /** 叙述字段：优先 LLM 流式起草；失败回落事实拼装。userId 显式透传供池线程记账（spec §5.3）。 */
     private String narrative(SafeEmitter emitter, int index, Map<String, Object> f,
-                             Map<String, Object> profile, FormRecord record, String khnf) {
+                             Map<String, Object> profile, FormRecord record, String khnf, Long userId) {
         String key = str(f.get("key"));
         String label = str(f.get("label"));
         String brief = FormFieldCatalog.narrativeBrief(key);
@@ -284,7 +299,7 @@ public class FormFillService {
             String full = llm.chatStream(sys, user, piece -> {
                 sb.append(piece);
                 emitter.send(evt("delta", "index", index, "chunk", piece));
-            });
+            }, userId);
             return full;
         } catch (Exception e) {
             log.warn("智能填报：LLM 起草失败（{}），回落事实拼装：{}", label, e.getMessage());

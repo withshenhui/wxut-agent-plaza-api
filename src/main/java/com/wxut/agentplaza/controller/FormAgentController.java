@@ -324,14 +324,17 @@ public class FormAgentController {
 
     @GetMapping("/records/{id}/stream")
     @Operation(summary = "AI 填写流水线（SSE）")
-    public SseEmitter stream(@PathVariable Long id) {
-        return fillService.stream(id);
+    public SseEmitter stream(@PathVariable Long id, Authentication auth) {
+        // spec §5.3：请求线程先取 userId 显式传入（form-fill 池线程 SecurityContext 为空，不传则漏记账）
+        Long userId = auth != null && auth.getPrincipal() instanceof Long ? (Long) auth.getPrincipal() : null;
+        return fillService.stream(id, userId);
     }
 
     @GetMapping("/records/{id}/regen")
     @Operation(summary = "单字段重新起草（SSE）")
-    public SseEmitter regen(@PathVariable Long id, @RequestParam int index) {
-        return fillService.regen(id, index);
+    public SseEmitter regen(@PathVariable Long id, @RequestParam int index, Authentication auth) {
+        Long userId = auth != null && auth.getPrincipal() instanceof Long ? (Long) auth.getPrincipal() : null;
+        return fillService.regen(id, index, userId);
     }
 
     // ================= 原模板导出 =================

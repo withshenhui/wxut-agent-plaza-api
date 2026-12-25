@@ -43,7 +43,7 @@ public interface QuotaUsageMapper extends BaseMapper<LlmUsageDaily> {
             + "COALESCE(SUM(d.prompt_tokens), 0) AS promptTokens, COALESCE(SUM(d.completion_tokens), 0) AS completionTokens, "
             + "COALESCE(SUM(d.total_tokens), 0) AS totalTokens, COALESCE(SUM(d.requests), 0) AS requests"
             + AGG_WHERE
-            + " GROUP BY u.id, u.username, u.nickname, u.role, u.college_id, c.name ORDER BY totalTokens DESC LIMIT #{offset}, #{size}</script>")
+            + " GROUP BY u.id, u.username, u.nickname, u.role, u.college_id, c.name ORDER BY totalTokens DESC, u.id LIMIT #{offset}, #{size}</script>")
     List<Map<String, Object>> usageAgg(@Param("from") String from, @Param("to") String to, @Param("q") String q,
                                        @Param("role") String role, @Param("offset") int offset, @Param("size") int size);
 

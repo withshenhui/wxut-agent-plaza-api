@@ -54,6 +54,6 @@ class QuotaUsageMapperSqlTest {
         assertTrue(sql.contains("JOIN sys_user u ON u.id = d.user_id"));
         assertTrue(sql.contains("LEFT JOIN sys_college c ON c.id = u.college_id"));
         assertTrue(sql.contains("BETWEEN #{from} AND #{to}"));
-        assertTrue(sql.contains("ORDER BY totalTokens DESC"));
+        assertTrue(sql.contains("ORDER BY totalTokens DESC, u.id"), "同分必须有 u.id tie-breaker，保证跨页排序稳定");
     }
 }

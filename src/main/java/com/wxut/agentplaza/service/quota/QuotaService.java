@@ -58,7 +58,7 @@ public class QuotaService {
             }
             out.defaultLimit = root.path("default").asLong(DEFAULT_LIMIT);
         } catch (Exception e) {
-            log.debug("[quota] config unavailable, disabled: {}", e.getMessage());
+            log.warn("[quota] config unavailable, disabled: {}", e.getMessage());
         }
         cached = out;
         cachedAt = System.currentTimeMillis();

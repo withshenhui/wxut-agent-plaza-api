@@ -927,7 +927,7 @@ public class SceneInsightController {
                                 try { em.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().data(delta)); }
                                 catch (Exception ignore) {}
                             }
-                        });
+                        }, uid); // spec §5.3：异步线程 SecurityContext 为空，用请求线程取好的 uid 显式记账
                     emitter.send(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.event().name("done").data("[DONE]"));
                     emitter.complete();
                 } catch (Exception e) {

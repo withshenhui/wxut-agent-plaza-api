@@ -32,7 +32,8 @@ class FormLlmUsageTest {
 
     // ---- 流式 IO 异常路径测试基建：自定义 URL 协议 stub（不起 HTTP 服务、不引入新依赖） ----
 
-    private static volatile HttpURLConnection stubConn;
+    /** 包内可见：FormFillQuotaTest 复用同一 llmtest:// stub 基建（factory 每 JVM 仅一份，surefire 顺序执行）。 */
+    static volatile HttpURLConnection stubConn;
 
     static {
         try {
@@ -63,8 +64,8 @@ class FormLlmUsageTest {
         return new FormLlmService(cfg, quota);
     }
 
-    /** SSE 载荷读完后：failAtEnd=true 抛 IOException 模拟上游断流，否则正常 EOF。 */
-    private static InputStream sse(final String payload, final boolean failAtEnd) {
+    /** SSE 载荷读完后：failAtEnd=true 抛 IOException 模拟上游断流，否则正常 EOF。包内可见供 FormFillQuotaTest 复用。 */
+    static InputStream sse(final String payload, final boolean failAtEnd) {
         final byte[] data = payload.getBytes(StandardCharsets.UTF_8);
         return new InputStream() {
             int pos = 0;

@@ -340,22 +340,6 @@ public class KbAgentChatService {
         return chitchatWord && !knowledgeHint;
     }
 
-    /**
-     * 判断用户输入是否为寒暄/闲聊/与制度知识无关的问题（如"你是谁""你好""你能干什么"）。
-     * 走一次轻量 LLM 分类，判断失败时保守返回 false（按知识问题处理，不会答错）。
-     */
-    private boolean isChitchat(String agentName, String agentDesc, String q, FormLlmService llm) {
-        try {
-            String sys = "你是分类器。判断用户消息是否属于：打招呼、寒暄、询问你的身份/能力、或与制度/办事流程/学校知识完全无关的闲聊。"
-                    + "只回答 YES 或 NO。";
-            String usr = "智能体名称：" + agentName + "（职能：" + (agentDesc == null ? "" : agentDesc) + "）\n用户消息：" + q;
-            String r = llm.chat(sys, usr);
-            return r != null && r.trim().toUpperCase().startsWith("Y");
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
     /** 寒暄模式下以智能体身份直接回答（不查知识库） */
     private String casualReply(String agentName, String agentDesc, String q, FormLlmService llm, Long userId) {
         try {
