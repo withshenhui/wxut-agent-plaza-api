@@ -27,7 +27,7 @@ mybatis-plus:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
 
 jwt:
-  secret: wxut-agent-plaza-jwt-secret-key-must-be-at-least-256-bits-long-for-hs256
+  secret: ${JWT_SECRET:dev-only-change-me-jwt-secret-0123456789abcdef0123456789abcdef}
   expiration: 86400000
   header: Authorization
   prefix: "Bearer "
@@ -59,7 +59,7 @@ logging:
     com.wxut.agentplaza: DEBUG
 
 sso:
-  secret: XixiSso$7f3a9d21b8c4e605
+  secret: ${SSO_SECRET:dev-only-change-me-sso-secret}
   callbacks:
     xixibuddy: http://127.0.0.1:3080/cas-callback
     openmaic: https://aicenter.wxut.edu.cn/v2/omc/cas-callback
