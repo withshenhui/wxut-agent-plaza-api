@@ -69,18 +69,30 @@ public class EmploymentController {
         return Result.success(service.recommend(u.getUsername()));
     }
 
-    /** 教师端看板聚合：ADMIN 或任一洞察权限账号（辅导员/就业办/学院管理员） */
+    /** 意向卡选项（城市取自真实岗位库）：登录即可，供首屏意向卡使用 */
+    @GetMapping("/meta")
+    public Result<Map<String, Object>> meta() {
+        return Result.success(service.meta());
+    }
+
+    /** 教师端看板聚合：需 insight.employment（或 ADMIN），并按权限的数据范围（全校/学院）过滤。 */
     @GetMapping("/admin/overview")
     public Result<Map<String, Object>> overview(Authentication auth) {
         SysUser u = userOf(auth);
         if (u == null) return Result.error(401, "未登录");
-        boolean ok = isAdmin(auth);
-        if (!ok) {
-            for (String k : new String[]{"insight.employment", "insight.funding", "insight.safety", "insight.academic", "insight.mental"}) {
-                if (permissionService.has(u.getId(), k)) { ok = true; break; }
-            }
-        }
+        boolean ok = isAdmin(auth) || permissionService.has(u.getId(), "insight.employment");
         if (!ok) return Result.error(403, "没有权限访问就业工作台");
+        Map<String, Object> sc = permissionService.scope(u.getId());
+        String scope = sc == null || sc.get("scope") == null ? "none" : String.valueOf(sc.get("scope"));
+        if (isAdmin(auth)) scope = "all";
+        if ("none".equals(scope)) return Result.error(403, "当前账号没有数据范围权限");
+        if ("college".equals(scope)) {
+            String cn = sc.get("collegeName") == null ? null : String.valueOf(sc.get("collegeName"));
+            if (cn == null || cn.trim().isEmpty() || "非学院机构".equals(cn.trim())) {
+                return Result.error(403, "当前账号没有学院数据范围权限");
+            }
+            return Result.success(service.overview(cn.trim()));
+        }
         return Result.success(service.overview(null));
     }
 }

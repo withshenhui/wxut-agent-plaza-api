@@ -104,9 +104,12 @@ public class FeatureServiceImpl implements FeatureService {
         for (FeatureDef f : flat()) {
             Map<String,Boolean> d = f.getDefaults();
             if (f.getPermKey() == null || d == null) continue;
-            // 可开通 = perm 门且并非所有角色都默认授予（如 dev.entry 对 user 默认关闭）
+            // 可开通 = perm 门且并非所有角色都默认授予（如 dev.entry 对 user 默认关闭），
+            // 或配置显式标记 grantable=true（如 kb.use 默认全角色开启但仍需支持逐人收回/加授）
             boolean allGranted = d.values().stream().allMatch(Boolean::booleanValue);
-            if ("perm".equals(f.getGate()) && !allGranted) out.add(f.getPermKey());
+            boolean adminPerm = f.getPermKey().startsWith("admin.");
+            if (("perm".equals(f.getGate()) && (!allGranted || Boolean.TRUE.equals(f.getGrantable())))
+                    || adminPerm) out.add(f.getPermKey());
         }
         return out;
     }

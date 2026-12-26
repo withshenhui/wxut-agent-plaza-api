@@ -24,5 +24,8 @@ public class ChatMessage {
 
     private String content;
 
+    /** 引用出处（native-rag 原生问答）：JSON 字符串（[{no,type,doc,loc,q,a,txt}]），非 RAG 消息为 null */
+    private String citations;
+
     private LocalDateTime createdAt;
 }

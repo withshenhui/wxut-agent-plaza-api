@@ -3,6 +3,8 @@ package com.wxut.agentplaza.controller;
 import com.wxut.agentplaza.dto.AgentQueryDTO;
 import com.wxut.agentplaza.service.AgentService;
 import com.wxut.agentplaza.service.PermissionService;
+import com.wxut.agentplaza.service.MyAgentService;
+import com.wxut.agentplaza.security.Authz;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -27,9 +29,11 @@ class AgentPendingFilterTest {
 
     @Mock AgentService agentService;
     @Mock PermissionService permissionService;
+    @Mock Authz authz;
+    @Mock MyAgentService myAgentService;
 
     private AgentQueryDTO search(Authentication auth, AgentQueryDTO dto) {
-        new AgentController(agentService, permissionService).search(dto, auth);
+        new AgentController(agentService, permissionService, authz, myAgentService).search(dto, auth);
         return dto;
     }
 

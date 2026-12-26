@@ -5,6 +5,8 @@ import com.wxut.agentplaza.common.PageResult;
 import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.dto.AgentCreateDTO;
 import com.wxut.agentplaza.dto.AgentQueryDTO;
+import com.wxut.agentplaza.dto.AgentReviewDTO;
+import com.wxut.agentplaza.security.Authz;
 import com.wxut.agentplaza.service.AgentService;
 import com.wxut.agentplaza.service.PermissionService;
 import com.wxut.agentplaza.vo.AgentDetailVO;
@@ -16,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Map;
 
 @Tag(name = "智能体管理")
 @RestController
@@ -28,6 +31,8 @@ public class AgentController {
 
     private final AgentService agentService;
     private final PermissionService permissionService;
+    private final Authz authz;
+    private final com.wxut.agentplaza.service.MyAgentService myAgentService;
 
     @GetMapping
     @Operation(summary = "搜索智能体")
@@ -37,6 +42,14 @@ public class AgentController {
         Long userId = currentUserId(auth);
         if (userId != null && permissionService.isPending(userId)) {
             dto.setCategoryId(PENDING_CATEGORY_ID);
+        }
+        // 按登录身份计算开放范围可见性（由服务端覆盖，前端传入无效）
+        dto.setViewerId(userId);
+        dto.setViewerAdmin(isAdmin(auth));
+        // 未公开（private/pending/rejected）的用户自建智能体仅管理端显式 adminView=1 且具备 admin.agent 才可见
+        if (dto.getAdminView() == null || dto.getAdminView() != 1 || !authz.has("admin.agent")) {
+            dto.setAdminView(null);
+            dto.setPublishStatus(null);
         }
         return Result.success(agentService.search(dto));
     }
@@ -48,16 +61,27 @@ public class AgentController {
         return principal instanceof Long ? (Long) principal : null;
     }
 
+    private boolean isAdmin(Authentication auth) {
+        if (auth == null || currentUserId(auth) == null) return false;
+        return auth.getAuthorities().stream().anyMatch(g -> "ROLE_ADMIN".equals(g.getAuthority()));
+    }
+
     @GetMapping("/recommended")
     @Operation(summary = "获取推荐智能体")
-    public Result<List<AgentVO>> recommended() {
-        return Result.success(agentService.listRecommended());
+    public Result<List<AgentVO>> recommended(Authentication auth) {
+        return Result.success(agentService.listRecommended(currentUserId(auth), isAdmin(auth)));
+    }
+
+    @GetMapping("/public-stats")
+    @Operation(summary = "广场公开统计（智能体总数/已上线/建设中/累计访问，不受开放范围过滤影响）")
+    public Result<Map<String, Object>> publicStats() {
+        return Result.success(agentService.publicStats());
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "获取智能体详情")
-    public Result<AgentDetailVO> detail(@PathVariable Long id) {
-        return Result.success(agentService.getDetail(id));
+    public Result<AgentDetailVO> detail(@PathVariable Long id, Authentication auth) {
+        return Result.success(agentService.getDetail(id, currentUserId(auth), authz.has("admin.agent")));
     }
 
     @PostMapping
@@ -82,5 +106,12 @@ public class AgentController {
     public Result<Void> delete(@PathVariable Long id) {
         agentService.delete(id);
         return Result.success();
+    }
+
+    @PutMapping("/{id}/review")
+    @Operation(summary = "审核用户自建智能体（通过上架/驳回）")
+    @OperationLog("审核用户自建智能体")
+    public Result<AgentVO> review(@PathVariable Long id, @RequestBody AgentReviewDTO dto) {
+        return Result.success(myAgentService.review(id, dto));
     }
 }

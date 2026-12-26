@@ -77,7 +77,7 @@ public class FormFillService {
                 Map<String, Object> f = fields.get(index);
                 Map<String, Object> profile = warehouse.getProfile(record.getTeacherId(), record.getTeacherName());
                 String khnf = fields.stream().filter(x -> "_khnf".equals(str(x.get("key"))))
-                        .map(x -> str(x.get("val"))).findFirst().orElse(assessYear(userId));
+                        .map(x -> str(x.get("val"))).findFirst().orElse("");
                 se.send(evt("nstart", "index", index, "label", f.get("label")));
                 String text = narrative(se, index, f, profile, record, khnf, userId);
                 f.put("val", text);
@@ -121,13 +121,13 @@ public class FormFillService {
 
     private void run(FormRecord record, SafeEmitter emitter, Long userId) throws Exception {
         List<Map<String, Object>> fields = readFields(record);
-        int total = (int) fields.stream().filter(f -> !"_khnf".equals(str(f.get("key")))).count();
-        // 计数字段的显示序号：_khnf 为隐藏字段不计入（显示 0，前端不渲染百分比）
+        int total = (int) fields.stream().filter(f -> !isUncounted(f)).count();
+        // 计数字段的显示序号：_khnf / 线下签署字段不计入（显示 0，前端不渲染百分比）
         int[] seq = new int[fields.size()];
         {
             int c = 0;
             for (int i = 0; i < fields.size(); i++) {
-                seq[i] = "_khnf".equals(str(fields.get(i).get("key"))) ? 0 : ++c;
+                seq[i] = isUncounted(fields.get(i)) ? 0 : ++c;
             }
         }
         emitter.send(evt("start", "total", total, "recordId", record.getId()));
@@ -149,18 +149,24 @@ public class FormFillService {
                 : nomatch ? "工号 " + record.getTeacherId() + " 未在教职工数仓命中 · 数仓直填字段请手动补充"
                 : "已命中 " + profile.get("name") + "（工号 " + profile.get("zgh") + "）· 教职工 / 学历 / 科研 / 评价 / 考核"));
 
-        // 阶段 3：生成内容（先由大模型分析本次填报对应的考核年度）
-        emitter.send(evt("stage", "stage", "generate", "state", "live", "text", "大模型分析考核年度…"));
-        String khnf = assessYear(userId);
-        for (int i = 0; i < fields.size(); i++) {
-            Map<String, Object> f = fields.get(i);
-            if ("_khnf".equals(str(f.get("key")))) {
-                f.put("val", khnf);
-                emitter.send(fieldEvent(i, f, false, seq[i], total));
-            }
-        }
+        // 阶段 3：生成内容（仅年度考核类模板先由大模型分析考核年度）
+        boolean hasKhnf = fields.stream().anyMatch(f -> "_khnf".equals(str(f.get("key"))));
+        boolean hasAi = fields.stream().anyMatch(f -> "ai".equals(str(f.get("src"))));
         emitter.send(evt("stage", "stage", "generate", "state", "live", "text",
-                "考核年度：" + khnf + " · 开始直填结构化字段…"));
+                hasKhnf ? "大模型分析考核年度…" : "开始直填结构化字段…"));
+        String khnf = "";
+        if (hasKhnf) {
+            khnf = assessYear(userId);
+            for (int i = 0; i < fields.size(); i++) {
+                Map<String, Object> f = fields.get(i);
+                if ("_khnf".equals(str(f.get("key")))) {
+                    f.put("val", khnf);
+                    emitter.send(fieldEvent(i, f, false, seq[i], total));
+                }
+            }
+            emitter.send(evt("stage", "stage", "generate", "state", "live", "text",
+                    "考核年度：" + khnf + " · 开始直填结构化字段…"));
+        }
         int filled = 0;
         for (int i = 0; i < fields.size(); i++) {
             Map<String, Object> f = fields.get(i);
@@ -180,33 +186,57 @@ public class FormFillService {
                 if (!str(f.get("val")).isEmpty()) filled++;
                 emitter.send(fieldEvent(i, f, fb, seq[i], total));
             } else if ("need".equals(src)) {
+                if ("review".equals(str(f.get("role")))) {
+                    // 线下签署栏位：系统不生成、不代填，仅回显
+                    emitter.send(fieldEvent(i, f, false, seq[i], total));
+                    continue;
+                }
+                // 存量自定义记录的旧映射兜底：同义标签（联系电话/邮箱/所在学院等）仍可从本人档案直填
+                if (!edited && str(f.get("val")).isEmpty()) {
+                    FormFieldCatalog.Def d = FormFieldCatalog.resolveByAlias(str(f.get("label")));
+                    if (d != null && "db".equals(d.src)) {
+                        String val = str(profile.get(d.key));
+                        if (!val.isEmpty()) {
+                            f.put("val", val);
+                            f.put("src", "db");
+                            f.put("key", d.key);
+                            f.put("conf", d.conf);
+                            f.put("basis", d.basis == null ? "" : d.basis);
+                        }
+                    }
+                }
                 if (!str(f.get("val")).isEmpty()) filled++;
                 emitter.send(fieldEvent(i, f, fb, seq[i], total));
             }
         }
-        emitter.send(evt("stage", "stage", "generate", "state", "live", "text", "大模型起草叙述性内容…"));
-        for (int i = 0; i < fields.size(); i++) {
-            Map<String, Object> f = fields.get(i);
-            if (!"ai".equals(str(f.get("src")))) continue;
-            // 用户已手动改写过的叙述字段（如本人总结）不再覆盖
-            if (Boolean.TRUE.equals(f.get("edited")) && !str(f.get("val")).isEmpty()) {
+        if (hasAi) {
+            emitter.send(evt("stage", "stage", "generate", "state", "live", "text", "大模型起草叙述性内容…"));
+            for (int i = 0; i < fields.size(); i++) {
+                Map<String, Object> f = fields.get(i);
+                if (!"ai".equals(str(f.get("src")))) continue;
+                // 用户已手动改写过的叙述字段（如本人总结）不再覆盖
+                if (Boolean.TRUE.equals(f.get("edited")) && !str(f.get("val")).isEmpty()) {
+                    emitter.send(evt("nstart", "index", i, "label", f.get("label")));
+                    emitter.send(evt("nend", "index", i, "val", str(f.get("val"))));
+                    filled++;
+                    continue;
+                }
                 emitter.send(evt("nstart", "index", i, "label", f.get("label")));
-                emitter.send(evt("nend", "index", i, "val", str(f.get("val"))));
-                filled++;
-                continue;
+                String text = narrative(emitter, i, f, profile, record, khnf, userId);
+                f.put("val", text);
+                if (!text.isEmpty()) filled++;
+                emitter.send(evt("nend", "index", i, "val", text));
             }
-            emitter.send(evt("nstart", "index", i, "label", f.get("label")));
-            String text = narrative(emitter, i, f, profile, record, khnf, userId);
-            f.put("val", text);
-            filled++;
-            emitter.send(evt("nend", "index", i, "val", text));
         }
-        emitter.send(evt("stage", "stage", "generate", "state", "done", "text", "填写完成 · 叙述内容已标记待核对"));
+        emitter.send(evt("stage", "stage", "generate", "state", "done", "text",
+                hasAi ? "填写完成 · 叙述内容已标记待核对" : "填写完成 · 请核对后导出"));
 
         // 落库
         String status = "done";
         for (Map<String, Object> f : fields) {
-            if ("need".equals(str(f.get("src"))) && str(f.get("val")).isEmpty()) status = "todo";
+            if ("review".equals(str(f.get("role")))) continue;
+            String src = str(f.get("src"));
+            if (("need".equals(src) || "ai".equals(src)) && str(f.get("val")).isEmpty()) status = "todo";
         }
         record.setFieldsJson(om.writeValueAsString(fields));
         record.setFillCount(filled);
@@ -281,19 +311,67 @@ public class FormFillService {
         throw new IllegalArgumentException("AI 起草失败，请手动填写");
     }
 
-    /** 叙述字段：优先 LLM 流式起草；失败回落事实拼装。userId 显式透传供池线程记账（spec §5.3）。 */
+    /**
+     * 自定义模板 AI 栏位：上传阶段的起草 / 润色。
+     * 用户可先自己写要点或初稿，AI 在此基础上润色成规范表述（保留全部事实与要点，不编造）；
+     * 也可留空，由 AI 结合数仓事实与表单其他已填栏位起草。
+     */
+    public String polishCustomField(String teacherId, String teacherName, String fieldLabel,
+                                    String current, Map<String, Object> filled) {
+        Map<String, Object> profile = warehouse.getProfile(teacherId, teacherName);
+        String brief = FormFieldCatalog.customNarrativeBrief(fieldLabel);
+        StringBuilder ctx = new StringBuilder();
+        if (filled != null) {
+            for (Map.Entry<String, Object> en : filled.entrySet()) {
+                String k = str(en.getKey());
+                String v = str(en.getValue());
+                if (k.isEmpty() || v.isEmpty() || k.equals(fieldLabel)) continue;
+                ctx.append(k).append("：").append(v.length() > 150 ? v.substring(0, 150) : v).append("\n");
+            }
+        }
+        String sys = "你是高校教师填报材料撰写助手。只依据用户提供的事实数据与素材撰写/润色，禁止编造任何数字、荣誉或经历；"
+                + "事实数据中没有的信息直接略过，不要用“某”“若干”等占位。语言平实书面化。直接输出正文，不要输出任何前缀、标题或说明。";
+        String user = "栏目：" + fieldLabel + "。写作要求：" + brief + "。"
+                + "教师事实数据（JSON）：" + jsonOf(profile)
+                + (ctx.length() > 0
+                    ? "\n\n本次表单已填写的其他栏位（优先采用，表述须与之保持一致）：\n" + ctx.toString().trim() : "")
+                + (current != null && !current.trim().isEmpty()
+                    ? "\n\n该栏目已有初稿/要点（请在此基础上润色成规范表述，保留全部事实与要点，不要编造）：\n" + current.trim()
+                    : "\n\n该栏目暂无初稿，请按写作要求起草。");
+        try {
+            String text = llm.chat(sys, user).trim();
+            if (!text.isEmpty()) return text;
+        } catch (Exception e) {
+            log.warn("智能填报：自定义栏位AI润色失败（{}）：{}", fieldLabel, e.getMessage());
+            if (e instanceof com.wxut.agentplaza.exception.ContextExceededException) {
+                throw new IllegalArgumentException(
+                        com.wxut.agentplaza.exception.ContextExceededException.MESSAGE + "也可手动填写。");
+            }
+            throw new IllegalArgumentException("AI 润色失败，请稍后重试或手动填写");
+        }
+        throw new IllegalArgumentException("AI 润色失败，请手动填写");
+    }
+
+    /** 叙述字段：优先 LLM 流式起草；失败回落事实拼装（自定义模板 AI 栏位保留已有初稿，不编造）。userId 显式透传供池线程记账（spec §5.3）。 */
     private String narrative(SafeEmitter emitter, int index, Map<String, Object> f,
                              Map<String, Object> profile, FormRecord record, String khnf, Long userId) {
         String key = str(f.get("key"));
         String label = str(f.get("label"));
-        String brief = FormFieldCatalog.narrativeBrief(key);
+        boolean customAi = key.isEmpty() || "custom".equals(key);
+        String brief = customAi ? FormFieldCatalog.customNarrativeBrief(label) : FormFieldCatalog.narrativeBrief(key);
         boolean isSummary = "summary1".equals(key);
+        String existing = str(f.get("val"));
+        String formCtx = customAi ? formContextOf(record, label) : "";
         String sys = "你是高校教师填报材料撰写助手。只依据用户提供的事实数据与素材撰写，禁止编造任何数字、荣誉或经历；"
                 + "事实数据中没有的信息直接略过，不要用“某”“若干”等占位。语言平实书面化。直接输出正文，不要输出任何前缀、标题或说明。"
                 + "个性化红线：有事实数据的维度详写、无数据的维度一句话带过；禁止输出大段与本人无关的通用政治套话和可套用于任何人的模板段落；不同教师的材料必须体现本人岗位与数据的差异。";
-        String user = "本次填报的考核年度：" + khnf + "年（行文提及年度时以此为准）。栏目：" + label + "。写作要求：" + brief + "。"
+        String user = "本次填报对应的年度：" + khnf + "年（栏目未涉及年度时可忽略）。栏目：" + label + "。写作要求：" + brief + "。"
                 + "教师事实数据（JSON）：" + jsonOf(profile)
-                + (isSummary ? "\n\n教师提供的分节素材要点（优先使用，逐条落实；未提供的部分用通用表述带过）：\n" + materialsOf(record) : "");
+                + (isSummary ? "\n\n教师提供的分节素材要点（优先使用，逐条落实；未提供的部分用通用表述带过）：\n" + materialsOf(record) : "")
+                + (customAi && !formCtx.isEmpty()
+                    ? "\n\n本次表单已填写的其他栏位（优先采用，表述须与之保持一致）：\n" + formCtx : "")
+                + (!existing.isEmpty()
+                    ? "\n\n该栏目已有初稿/要点（请在此基础上润色成规范表述，保留全部事实与要点，不要编造）：\n" + existing : "");
         StringBuilder sb = new StringBuilder();
         try {
             String full = llm.chatStream(sys, user, piece -> {
@@ -302,13 +380,40 @@ public class FormFillService {
             }, userId);
             return full;
         } catch (Exception e) {
-            log.warn("智能填报：LLM 起草失败（{}），回落事实拼装：{}", label, e.getMessage());
+            log.warn("智能填报：LLM 起草失败（{}），回落{}：{}", label, customAi ? "已有初稿" : "事实拼装", e.getMessage());
+            if (customAi) {
+                // 自定义模板叙述栏位：LLM 不可用时保留用户已有初稿（通常为空），绝不编造内容
+                if (!existing.isEmpty()) {
+                    for (String piece : chunk(existing, 6)) emitter.send(evt("delta", "index", index, "chunk", piece));
+                }
+                return existing;
+            }
             String text = isSummary ? fallbackSummary(profile, record, khnf) : fallbackNarrative(key, profile);
             // 回落也按块推送，前端体验一致
             for (String piece : chunk(text, 6)) {
                 emitter.send(evt("delta", "index", index, "chunk", piece));
             }
             return text;
+        }
+    }
+
+    /** 表单中已填写的其他栏位（供自定义模板 AI 栏位参考，保持事实一致） */
+    private String formContextOf(FormRecord record, String excludeLabel) {
+        try {
+            List<Map<String, Object>> fields = om.readValue(record.getFieldsJson(), List.class);
+            StringBuilder b = new StringBuilder();
+            for (Map<String, Object> f : fields) {
+                String src = str(f.get("src"));
+                String lb = str(f.get("label"));
+                String v = str(f.get("val"));
+                if (v.isEmpty() || lb.isEmpty() || lb.equals(excludeLabel) || "考核年度".equals(lb)) continue;
+                if (!"need".equals(src) && !"db".equals(src)) continue;
+                if (lb.startsWith("_")) continue;
+                b.append(lb).append("：").append(v.length() > 150 ? v.substring(0, 150) : v).append("\n");
+            }
+            return b.toString().trim();
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -435,6 +540,7 @@ public class FormFillService {
         e.put("hint", f.get("hint"));
         e.put("val", f.get("val"));
         e.put("basis", basis);
+        if (f.get("role") != null) e.put("role", f.get("role"));
         return e;
     }
 
@@ -456,9 +562,14 @@ public class FormFillService {
     private static int countFilled(List<Map<String, Object>> fields) {
         int n = 0;
         for (Map<String, Object> f : fields) {
+            if (isUncounted(f)) continue;
             if (!str(f.get("val")).isEmpty()) n++;
         }
         return n;
+    }
+
+    private static boolean isUncounted(Map<String, Object> f) {
+        return "_khnf".equals(str(f.get("key"))) || "review".equals(str(f.get("role")));
     }
 
     private static String str(Object o) {

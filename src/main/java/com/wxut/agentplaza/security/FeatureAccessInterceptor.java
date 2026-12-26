@@ -13,6 +13,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -25,7 +26,14 @@ public class FeatureAccessInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws Exception {
-        FeatureDef f = featureService.featureOfPath(req.getRequestURI());
+        // 以 servletPath 匹配注册表 api 前缀（WAR 部署时 requestURI 含 /agent-plaza 上下文路径，直接匹配会全部漏过）
+        String path = req.getServletPath();
+        if (path == null || path.isEmpty()) {
+            path = req.getRequestURI();
+            String ctx = req.getContextPath();
+            if (ctx != null && !ctx.isEmpty() && path != null && path.startsWith(ctx)) path = path.substring(ctx.length());
+        }
+        FeatureDef f = featureService.featureOfPath(path);
         if (f == null) return true;                 // 未注册路径 → 放行（既有 SecurityConfig 仍兜底）
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean loggedIn = auth != null && auth.isAuthenticated()
@@ -36,10 +44,20 @@ public class FeatureAccessInterceptor implements HandlerInterceptor {
         if (loggedIn && isAdmin(auth)) return true;
         if (!f.isEnabled()) return deny(res, 403, "该功能暂未开放");
         if ("login".equals(f.getGate()) && !loggedIn) return deny(res, 401, "请先登录");
-        if ("perm".equals(f.getGate()) && f.getPermKey() != null) {
-            if (!loggedIn) return deny(res, 401, "请先登录");
-            Long uid = (Long) auth.getPrincipal();
-            if (!permissionService.has(uid, f.getPermKey())) return deny(res, 403, "无权使用该功能，如需开通请联系管理员");
+        if ("perm".equals(f.getGate()) || "login".equals(f.getGate())) {
+            // gate=login 的 permKey 也生效（如 chat.college / industry.view）：
+            // 若配置了权限点则登录后仍需具备任一权限点；未配置权限点时保持“登录即可”。
+            List<String> keys = new java.util.ArrayList<>();
+            if (f.getPermKey() != null && !f.getPermKey().isEmpty()) keys.add(f.getPermKey());
+            if (f.getAnyPerms() != null) {
+                for (String k : f.getAnyPerms()) if (k != null && !k.isEmpty() && !keys.contains(k)) keys.add(k);
+            }
+            if (!keys.isEmpty()) {
+                if (!loggedIn) return deny(res, 401, "请先登录");
+                Long uid = (Long) auth.getPrincipal();
+                boolean allowed = keys.stream().anyMatch(k -> permissionService.has(uid, k));
+                if (!allowed) return deny(res, 403, "无权使用该功能，如需开通请联系管理员");
+            }
         }
         return true;
     }

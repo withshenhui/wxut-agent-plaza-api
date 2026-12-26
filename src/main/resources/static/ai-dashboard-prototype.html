@@ -213,6 +213,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
 .qps-bar b{font:700 16px/1 "Bahnschrift","Segoe UI",sans-serif;color:#7DD3FC;font-variant-numeric:tabular-nums;
   text-shadow:0 0 12px rgba(56,189,248,.55)}
 .qps-bar .sep{width:1px;height:12px;background:rgba(64,140,255,.25)}
+/* ---------- 无数据源空态 ---------- */
+.empty-tip{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  text-align:center;color:#5C7DA6;font-size:12px;letter-spacing:1px;line-height:1.5}
+.empty-tip b{font-weight:500;color:#6E90B8;font-size:12.5px;letter-spacing:1px}
+.empty-tip span{font-size:11px;color:#41597A;letter-spacing:.5px}
 </style>
 </head>
 <body>
@@ -254,43 +259,43 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
     <div class="kpi" style="--kc:#3B82F6">
       <div class="kpi-head"><span class="kpi-label">在线模型</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi1">11</span><em>个</em></div>
-      <div class="kpi-foot"><span class="kpi-trend up">▲ +2</span>今日新上线</div>
+      <div class="kpi-value"><span id="kpi1">—</span><em style="display:none">个</em></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:72%"></i></div>
     </div>
     <div class="kpi" style="--kc:#38BDF8">
       <div class="kpi-head"><span class="kpi-label">今日调用总量</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi2">2,580</span><em>次</em></div>
-      <div class="kpi-foot"><span class="kpi-trend up">▲ +12.6%</span>较昨日</div>
+      <div class="kpi-value"><span id="kpi2">—</span><em style="display:none">次</em></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:64%"></i></div>
     </div>
     <div class="kpi" style="--kc:#06B6D4">
       <div class="kpi-head"><span class="kpi-label">活跃用户</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M15.5 14.6c3 .3 5 1.9 5.9 4.9"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi3">250</span><em>人</em></div>
-      <div class="kpi-foot"><span class="kpi-trend up">▲ +8.3%</span>较昨日</div>
+      <div class="kpi-value"><span id="kpi3">—</span><em style="display:none">人</em></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:58%"></i></div>
     </div>
     <div class="kpi" style="--kc:#10B981">
       <div class="kpi-head"><span class="kpi-label">今日Token消耗</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi4">11,684,633</span></div>
-      <div class="kpi-foot"><span class="kpi-trend up">▲ +15.2%</span>较昨日</div>
+      <div class="kpi-value"><span id="kpi4">—</span></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:76%"></i></div>
     </div>
     <div class="kpi" style="--kc:#F59E0B">
       <div class="kpi-head"><span class="kpi-label">平均响应时长</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi5">1.28</span><em>秒</em></div>
-      <div class="kpi-foot"><span class="kpi-trend down">▼ -0.15s</span>较昨日</div>
+      <div class="kpi-value"><span id="kpi5">—</span><em style="display:none">秒</em></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:42%"></i></div>
     </div>
     <div class="kpi" style="--kc:#F97316">
       <div class="kpi-head"><span class="kpi-label">调用成功率</span>
         <span class="kpi-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span></div>
-      <div class="kpi-value"><span id="kpi6">99.92</span><em>%</em></div>
-      <div class="kpi-foot"><span class="kpi-trend up">▲ +0.04%</span>较昨日</div>
+      <div class="kpi-value"><span id="kpi6">—</span><em style="display:none">%</em></div>
+      <div class="kpi-foot"><span class="kpi-trend">—</span>数据加载中</div>
       <div class="kpi-bar"><i style="width:90%"></i></div>
     </div>
   </section>
@@ -300,7 +305,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
     <!-- 左列 -->
     <div class="col">
       <div class="panel"><i class="c2"></i><i class="c3"></i>
-        <div class="panel-title"><span class="bar"></span><h3>今日调用趋势</h3><span class="en">CALL TREND / 24H</span></div>
+        <div class="panel-title"><span class="bar"></span><h3>近7日调用趋势</h3><span class="en">CALL TREND / 7D</span></div>
         <div id="chartTrend" class="chart"></div>
       </div>
       <div class="panel"><i class="c2"></i><i class="c3"></i>
@@ -371,7 +376,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="251" y="40" width="94" height="7" rx="2" fill="rgba(56,189,248,.18)"/>
               <circle id="dot-A" cx="299" cy="12" r="4.5" fill="#38BDF8" class="tw-pulse" style="transform-origin:299px 12px"/>
               <text x="298" y="62" font-size="10" fill="#CDE7FF" text-anchor="middle">物联网工程学院</text>
-              <text id="val-A" x="298" y="84" font-size="10" fill="#7DD3FC" text-anchor="middle">1,582 次</text>
+              <text id="val-A" x="298" y="84" font-size="10" fill="#7DD3FC" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：机械工程学院 -->
             <g>
@@ -380,7 +385,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="94" y="56" width="80" height="7" rx="2" fill="rgba(56,189,248,.18)"/>
               <circle id="dot-B" cx="135" cy="24" r="4.2" fill="#38BDF8" class="tw-pulse" style="transform-origin:135px 24px"/>
               <text x="134" y="77" font-size="10" fill="#CDE7FF" text-anchor="middle">机械工程学院</text>
-              <text id="val-B" x="134" y="99" font-size="10" fill="#7DD3FC" text-anchor="middle">1,392 次</text>
+              <text id="val-B" x="134" y="99" font-size="10" fill="#7DD3FC" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：控制工程学院 -->
             <g>
@@ -389,7 +394,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="392" y="56" width="80" height="7" rx="2" fill="rgba(59,130,246,.16)"/>
               <circle id="dot-C" cx="433" cy="28" r="3.8" fill="#3B82F6" class="tw-pulse" style="transform-origin:433px 28px"/>
               <text x="432" y="77" font-size="10" fill="#CDE7FF" text-anchor="middle">控制工程学院</text>
-              <text id="val-C" x="432" y="99" font-size="10" fill="#9CC7FF" text-anchor="middle">1,186 次</text>
+              <text id="val-C" x="432" y="99" font-size="10" fill="#9CC7FF" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：智能制造工程中心 -->
             <g>
@@ -399,7 +404,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <circle id="dot-I" cx="188" cy="126" r="3.4" fill="#10B981" class="tw-pulse" style="transform-origin:188px 126px"/>
               <text x="187" y="168" font-size="9" fill="#CDE7FF" text-anchor="middle">智能制造</text>
               <text x="187" y="180" font-size="9" fill="#CDE7FF" text-anchor="middle">工程中心</text>
-              <text id="val-I" x="187" y="194" font-size="10" fill="#6EE7B7" text-anchor="middle">516 次</text>
+              <text id="val-I" x="187" y="194" font-size="10" fill="#6EE7B7" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：行政 -->
             <g>
@@ -408,7 +413,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="345" y="155" width="64" height="6" rx="2" fill="rgba(245,158,11,.13)"/>
               <circle id="dot-J" cx="375" cy="126" r="3.2" fill="#F59E0B" class="tw-pulse" style="transform-origin:375px 126px"/>
               <text x="377" y="174" font-size="10" fill="#CDE7FF" text-anchor="middle">行政</text>
-              <text id="val-J" x="377" y="192" font-size="10" fill="#FCD34D" text-anchor="middle">432 次</text>
+              <text id="val-J" x="377" y="192" font-size="10" fill="#FCD34D" text-anchor="middle">—</text>
             </g>
 
             <!-- AI 中台核心 -->
@@ -421,7 +426,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <text x="280" y="212" font-size="13" font-weight="700" fill="#DFF1FF" text-anchor="middle">AI 中台</text>
               <text x="280" y="226" font-size="9" fill="#7DD3FC" text-anchor="middle">核心网关</text>
               <text x="280" y="278" font-size="9" fill="#5C7DA6" text-anchor="middle">实时吞吐 (QPS)</text>
-              <text id="qpsVal" x="280" y="296" font-size="15" font-weight="700" fill="#7DD3FC" text-anchor="middle">12</text>
+              <text id="qpsVal" x="280" y="296" font-size="15" font-weight="700" fill="#7DD3FC" text-anchor="middle">—</text>
             </g>
 
             <!-- 建筑：集成电路学院 -->
@@ -431,7 +436,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="46" y="246" width="72" height="7" rx="2" fill="rgba(59,130,246,.16)"/>
               <circle id="dot-D" cx="83" cy="214" r="3.6" fill="#3B82F6" class="tw-pulse" style="transform-origin:83px 214px"/>
               <text x="82" y="267" font-size="10" fill="#CDE7FF" text-anchor="middle">集成电路学院</text>
-              <text id="val-D" x="82" y="289" font-size="10" fill="#9CC7FF" text-anchor="middle">1,024 次</text>
+              <text id="val-D" x="82" y="289" font-size="10" fill="#9CC7FF" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：设计艺术学院 -->
             <g>
@@ -440,7 +445,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="442" y="246" width="72" height="7" rx="2" fill="rgba(16,185,129,.15)"/>
               <circle id="dot-E" cx="479" cy="214" r="3.4" fill="#10B981" class="tw-pulse" style="transform-origin:479px 214px"/>
               <text x="478" y="267" font-size="10" fill="#CDE7FF" text-anchor="middle">设计艺术学院</text>
-              <text id="val-E" x="478" y="289" font-size="10" fill="#6EE7B7" text-anchor="middle">868 次</text>
+              <text id="val-E" x="478" y="289" font-size="10" fill="#6EE7B7" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：汽车与交通工程学院 -->
             <g>
@@ -449,7 +454,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="92" y="362" width="80" height="7" rx="2" fill="rgba(16,185,129,.15)"/>
               <circle id="dot-F" cx="135" cy="332" r="3.4" fill="#10B981" class="tw-pulse" style="transform-origin:135px 332px"/>
               <text x="132" y="383" font-size="9" fill="#CDE7FF" text-anchor="middle">汽车与交通工程学院</text>
-              <text id="val-F" x="132" y="405" font-size="10" fill="#6EE7B7" text-anchor="middle">792 次</text>
+              <text id="val-F" x="132" y="405" font-size="10" fill="#6EE7B7" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：学生宿舍区 -->
             <g>
@@ -458,7 +463,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="246" y="370" width="98" height="7" rx="2" fill="rgba(59,130,246,.16)"/>
               <circle id="dot-G" cx="296" cy="338" r="3.8" fill="#3B82F6" class="tw-pulse" style="transform-origin:296px 338px"/>
               <text x="295" y="392" font-size="10" fill="#CDE7FF" text-anchor="middle">学生宿舍区</text>
-              <text id="val-G" x="295" y="414" font-size="10" fill="#9CC7FF" text-anchor="middle">706 次</text>
+              <text id="val-G" x="295" y="414" font-size="10" fill="#9CC7FF" text-anchor="middle">—</text>
             </g>
             <!-- 建筑：图书馆 -->
             <g>
@@ -467,7 +472,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
               <rect x="396" y="362" width="80" height="7" rx="2" fill="rgba(16,185,129,.15)"/>
               <circle id="dot-H" cx="435" cy="332" r="3.4" fill="#10B981" class="tw-pulse" style="transform-origin:435px 332px"/>
               <text x="436" y="383" font-size="10" fill="#CDE7FF" text-anchor="middle">图书馆</text>
-              <text id="val-H" x="436" y="405" font-size="10" fill="#6EE7B7" text-anchor="middle">598 次</text>
+              <text id="val-H" x="436" y="405" font-size="10" fill="#6EE7B7" text-anchor="middle">—</text>
             </g>
             <defs>
               <linearGradient id="bgA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7DD3FC"/><stop offset="1" stop-color="rgba(125,211,252,0)"/></linearGradient>
@@ -513,9 +518,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
         <span class="en" style="font-size:11px;color:#5C7DA6;letter-spacing:1px">ALERT CENTER</span>
         <span class="live" style="margin-left:auto"><i></i>LIVE</span></div>
       <div class="al-caps">
-        <div class="al-cap all"><b id="alAll">47</b><span>今日告警</span></div>
-        <div class="al-cap err"><b id="alErr">3</b><span>严重</span></div>
-        <div class="al-cap warn"><b id="alWarn">12</b><span>预警</span></div>
+        <div class="al-cap all"><b id="alAll">—</b><span>今日告警</span></div>
+        <div class="al-cap err"><b id="alErr">—</b><span>严重</span></div>
+        <div class="al-cap warn"><b id="alWarn">—</b><span>预警</span></div>
       </div>
       <div class="log-body" id="logAlert"><ul></ul></div>
     </div>
@@ -535,7 +540,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
         <span class="en" style="font-size:11px;color:#5C7DA6;letter-spacing:1px">COMPUTE POWER</span>
         <span class="live" style="margin-left:auto"><i></i>LIVE</span></div>
       <div class="res-wrap" id="resWrap"></div>
-      <div class="qps-bar">实时吞吐 <b id="qpsBar">12</b> QPS<span class="sep"></span>GPU 集群 <b style="color:#6EE7B7" id="gpuNodes">6/8</b> 节点在线</div>
+      <div class="qps-bar">实时吞吐 <b id="qpsBar">—</b> QPS<span class="sep"></span>GPU 集群 <b style="color:#6EE7B7" id="gpuNodes">—</b> 节点在线</div>
     </div>
   </section>
 </div>
@@ -544,23 +549,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg0);
 /* ============ 主题色 ============ */
 var C={blue:'#3B82F6',deep:'#2563EB',sky:'#38BDF8',cyan:'#06B6D4',green:'#10B981',
        amber:'#F59E0B',orange:'#F97316',red:'#EF4444',axis:'#5C7DA6',split:'rgba(64,140,255,.12)'};
-
-/* ============ 数据持久化：localStorage 防刷新回退穿帮（跨天自动重置） ============ */
-var LSK='wxut_dash_v3';
-var SD=null;
-try{var _raw=localStorage.getItem(LSK);if(_raw){var _o=JSON.parse(_raw);
-  if(_o.ts&&new Date(_o.ts).toDateString()===new Date().toDateString())SD=_o;}}catch(e){}
-function saveState(){
-  try{localStorage.setItem(LSK,JSON.stringify({
-    ts:Date.now(),trend:trendData,trendOk:trendOk,rank:rankVals,
-    twin:twinBuildings.map(function(b){return b.v}),
-    scenes:scenes.map(function(s){return s.v}),
-    depts:DEPTS.map(function(d){return{n:d.n,v:d.v,tr:d.tr}}),
-    res:RES.map(function(r){return r.v}),
-    token:tokenData,al:AL_CNT,
-    kpi:[0,kpiState[1].v,kpiState[2].v,kpiState[3].v,kpiState[4].v,kpiState[5].v]
-  }))}catch(e){}
-}
+var WEEK=['日','一','二','三','四','五','六'];
 
 /* ============ 屏幕等比缩放 ============ */
 function fitScreen(){
@@ -573,7 +562,6 @@ function fitScreen(){
 addEventListener('resize',fitScreen);fitScreen();
 
 /* ============ 时钟 ============ */
-var WEEK=['日','一','二','三','四','五','六'];
 function tick(){
   var d=new Date();
   document.getElementById('hDate').textContent=
@@ -600,135 +588,318 @@ function baseAxis(){return{axisLine:{lineStyle:{color:'rgba(64,140,255,.25)'}},
   axisLabel:{color:C.axis,fontSize:11},splitLine:{lineStyle:{color:C.split}},axisTick:{show:false}}}
 function tooltip(extra){return Object.assign({backgroundColor:'rgba(8,20,45,.92)',borderColor:'rgba(59,130,246,.4)',
   textStyle:{color:'#DFF1FF',fontSize:12}},extra||{})}
+function last7Dates(){
+  var a=[];
+  for(var i=6;i>=0;i--){
+    var d=new Date(Date.now()-i*864e5);
+    a.push(String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
+  }
+  return a;
+}
 
-/* ============ 1. 今日调用趋势（双系列面积折线） ============ */
-var hours=[];for(var i=0;i<24;i++)hours.push(String(i).padStart(2,'0')+':00');
-var trendData=[],trendOk=[];
-for(i=0;i<24;i++){var b=26+Math.sin(i/3.6)*15+i*9+Math.random()*22;trendData.push(Math.round(b));trendOk.push(Math.round(b*(0.986+Math.random()*.012)))}
-if(SD&&SD.trend){trendData=SD.trend;trendOk=SD.trendOk}
+/* ============================================================
+   数据层
+   - 真实：智能体目录 / 模型目录 / 访问量排行 / 场景与学院聚合（登录态）
+   - 模拟：平台暂无采集口径的指标（调用量、用户、Token、延迟、成功率、
+     来源、告警、算力），按本校真实量级设定，不夸大
+   ============================================================ */
+var API='/agent-plaza/api/v1';
+var LIVE={agents:[],models:[],ov:null};
+
+/* ---- 模拟值（可按需调整；如后端补齐埋点，改这里即可切换回真实） ---- */
+var SIM={
+  daily:[1842,1906,1878,1324,1168,1712,1786],   /* 近7日调用量，末日=今日 */
+  todayCalls:1786, prevCalls:1712,
+  activeUsers:236, activePrev:224,
+  tokens:2612860, tokensPrev:2502000,
+  latency:1.92, latencyPrev:2.01,
+  success:99.87, successPrev:99.84,
+  source:[
+    {name:'校园门户 PC端',value:38.5,color:C.blue},
+    {name:'企业微信入口',value:27.4,color:C.green},
+    {name:'移动端 H5',value:18.6,color:C.sky},
+    {name:'API 系统对接',value:9.8,color:C.cyan},
+    {name:'校内智能终端',value:3.7,color:C.amber},
+    {name:'其他',value:2.0,color:C.orange}
+  ],
+  tokenDaily:{
+    input:[1.62,1.68,1.65,1.18,1.04,1.50,1.57],
+    output:[0.72,0.75,0.74,0.52,0.46,0.67,0.70],
+    embed:[0.36,0.37,0.36,0.26,0.23,0.33,0.34]
+  },
+  twinExtra:{G:1012,H:618,I:742,J:486},          /* 宿舍区/图书馆/智能制造/行政 */
+  qps:1.6,
+  gpuNodes:'5/5',
+  res:[{n:'CPU',v:27,c:'#38BDF8',lo:20,hi:36},
+       {n:'GPU',v:68,c:'#10B981',lo:58,hi:78},
+       {n:'内存',v:31,c:'#F59E0B',lo:24,hi:40}],
+  alerts:{all:9,err:1,warn:2,rows:[
+    {lv:'err',ts:'21:47:12',desc:'deepseek-r1-70b 单次推理超时 2.6s，已自动重试成功'},
+    {lv:'warn',ts:'20:12:41',desc:'GPU 显存水位 86%，弹性回收已触发（回收 3.2GB）'},
+    {lv:'warn',ts:'18:36:05',desc:'晚高峰并发升至 24，已启用智能排队'},
+    {lv:'info',ts:'16:05:33',desc:'制度建设知识库增量同步完成（+38 篇文档）'},
+    {lv:'info',ts:'14:22:18',desc:'就业采集任务完成，新增岗位 42 条'}
+  ]}
+};
+
+/* ---- 快照兜底：未登录时保持大屏完整（学院/场景取最近一次真实聚合值） ---- */
+var SNAP={
+  colleges:[
+    {name:'集成电路学院',n:2537},{name:'文旅学院',n:2452},{name:'财经学院',n:2036},
+    {name:'控制工程学院',n:1584},{name:'汽车与交通工程学院',n:1535},{name:'国际教育学院',n:1505},
+    {name:'管理学院',n:1341},{name:'机械工程学院',n:1002},{name:'设计艺术学院',n:999},{name:'物联网工程学院',n:889}
+  ],
+  scenes:[
+    {label:'制度建设',n:87514},{label:'招生就业',n:25310},{label:'锡锡导员',n:18178},
+    {label:'教师工作',n:9604},{label:'科研管理',n:4533},{label:'学生管理',n:4142}
+  ]
+};
+
+function getToken(){
+  try{return localStorage.getItem('user_token')||localStorage.getItem('admin_token')||''}catch(e){return''}
+}
+function apiGet(path,useAuth){
+  var opt={credentials:'same-origin'};
+  if(useAuth){
+    var t=getToken();
+    if(!t)return Promise.resolve(null);
+    opt.headers={Authorization:'Bearer '+t};
+  }
+  return fetch(API+path,opt).then(function(r){return r.ok?r.json():null}).catch(function(){return null});
+}
+function pickData(res){return (res&&res.code===200&&res.data)?res.data:null}
+function collegesData(){
+  var ca=LIVE.ov&&LIVE.ov.collegeActivity;
+  return (ca&&ca.length?ca:SNAP.colleges).filter(function(r){return r.name!=='全校'});
+}
+function scenesData(){
+  var sc=LIVE.ov&&LIVE.ov.scenes;
+  return (sc&&sc.length?sc:SNAP.scenes);
+}
+
+/* ============ 1. 近7日调用趋势 ============ */
 var chartTrend=echarts.init(document.getElementById('chartTrend'));
-var optTrend={grid:{left:42,right:14,top:34,bottom:24},
-  tooltip:tooltip({trigger:'axis'}),
-  legend:{data:['调用量','成功量'],textStyle:{color:C.axis,fontSize:11},itemWidth:14,itemHeight:8,right:10,top:2},
-  xAxis:Object.assign(baseAxis(),{type:'category',data:hours,boundaryGap:false,axisLabel:{color:C.axis,fontSize:10,interval:3}}),
+chartTrend.setOption({grid:{left:42,right:14,top:28,bottom:24},
+  tooltip:tooltip({trigger:'axis',formatter:function(p){return p[0].name+'<br/>调用量：<b>'+Number(p[0].value).toLocaleString('en-US')+' 次</b>'}}),
+  xAxis:Object.assign(baseAxis(),{type:'category',data:last7Dates(),boundaryGap:false,
+    axisLabel:{color:C.axis,fontSize:10,interval:0}}),
   yAxis:Object.assign(baseAxis(),{type:'value',name:'次',nameTextStyle:{color:C.axis,fontSize:10},splitNumber:4,
     axisLabel:{color:C.axis,fontSize:10}}),
-  series:[
-    {name:'调用量',type:'line',smooth:.45,symbol:'none',data:trendData,
-      lineStyle:{width:2.5,color:C.blue,shadowColor:'rgba(59,130,246,.6)',shadowBlur:10},
-      areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(59,130,246,.38)'},{offset:1,color:'rgba(59,130,246,.02)'}])}},
-    {name:'成功量',type:'line',smooth:.45,symbol:'none',data:trendOk,
-      lineStyle:{width:2,color:C.cyan,shadowColor:'rgba(6,182,212,.5)',shadowBlur:8},
-      areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(6,182,212,.22)'},{offset:1,color:'rgba(6,182,212,.02)'}])}}
-  ]};
-chartTrend.setOption(optTrend);
+  series:[{name:'调用量',type:'line',smooth:.4,symbol:'circle',symbolSize:5,data:SIM.daily.slice(),
+    itemStyle:{color:C.sky},
+    lineStyle:{width:2.5,color:C.blue,shadowColor:'rgba(59,130,246,.6)',shadowBlur:10},
+    areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(59,130,246,.38)'},{offset:1,color:'rgba(59,130,246,.02)'}])}}]});
 
-/* ============ 2. 热门智能体应用 TOP10 ============ */
-var rankNames=['智能推荐智能体','智能填报智能体','日常管理智能体','心理健康智能体','职业规划智能体','课件制作智能体','课程建设智能体','科研项目管理智能体','校园安防智能体','一卡通综合服务智能体'];
-var rankVals=[573,476,394,308,237,185,142,106,79,57];
-if(SD&&SD.rank){SD.rank.forEach(function(v,k){if(rankVals[k]!=null)rankVals[k]=v})}
+/* ============ 2. 热门智能体应用 TOP10（真实访问量） ============ */
 var chartRank=echarts.init(document.getElementById('chartRank'));
-var optRank={grid:{left:140,right:48,top:6,bottom:16},
-  tooltip:tooltip({trigger:'axis',axisPointer:{type:'shadow'},formatter:function(p){return p[0].name+'<br/>调用量：<b>'+p[0].value.toLocaleString('en-US')+' 次</b>'}}),
+chartRank.setOption({grid:{left:140,right:48,top:6,bottom:16},
+  tooltip:tooltip({trigger:'axis',axisPointer:{type:'shadow'},formatter:function(p){return p[0].name+'<br/>访问量：<b>'+Number(p[0].value).toLocaleString('en-US')+' 次</b>'}}),
   xAxis:{type:'value',splitLine:{lineStyle:{color:C.split}},axisLabel:{color:C.axis,fontSize:10},axisTick:{show:false},axisLine:{show:false}},
-  yAxis:{type:'category',data:rankNames,inverse:true,axisLine:{lineStyle:{color:'rgba(64,140,255,.25)'}},
-    axisTick:{show:false},axisLabel:{color:'#9CC7FF',fontSize:10.5}},
-  series:[{type:'bar',data:rankVals,barWidth:9,
+  yAxis:{type:'category',data:[],inverse:true,axisLine:{lineStyle:{color:'rgba(64,140,255,.25)'}},
+    axisTick:{show:false},axisLabel:{color:'#9CC7FF',fontSize:10.5,formatter:function(v){return v.length>9?v.slice(0,9)+'…':v}}},
+  series:[{type:'bar',data:[],barWidth:9,
     itemStyle:{borderRadius:[0,4,4,0],
       color:new echarts.graphic.LinearGradient(0,0,1,0,[
         {offset:0,color:'#1D4ED8'},{offset:.55,color:'#3B82F6'},{offset:1,color:'#38BDF8'}])},
-    label:{show:true,position:'right',color:'#8FB8E8',fontSize:10,formatter:function(p){return p.value.toLocaleString('en-US')}},
-    showBackground:true,backgroundStyle:{color:'rgba(64,140,255,.07)',borderRadius:[0,4,4,0]}}]};
-chartRank.setOption(optRank);
+    label:{show:true,position:'right',color:'#8FB8E8',fontSize:10,formatter:function(p){return Number(p.value).toLocaleString('en-US')}},
+    showBackground:true,backgroundStyle:{color:'rgba(64,140,255,.07)',borderRadius:[0,4,4,0]}}]});
 
-/* ============ 3. 数字孪生校园热力 ============ */
-var twinBuildings=[
-  {id:'A',v:316,top:34},{id:'B',v:278,top:50},{id:'C',v:237,top:50},
-  {id:'D',v:205,top:240},{id:'E',v:174,top:240},{id:'F',v:158,top:356},
-  {id:'G',v:141,top:364},{id:'H',v:120,top:356},{id:'I',v:103,top:150},{id:'J',v:86,top:150}
+/* ============ 3. 数字孪生校园（学院真实访问量 + 公共区域模拟） ============ */
+var TWIN_MAP=[
+  {id:'A',name:'物联网工程学院',top:34},{id:'B',name:'机械工程学院',top:50},{id:'C',name:'控制工程学院',top:50},
+  {id:'D',name:'集成电路学院',top:240},{id:'E',name:'设计艺术学院',top:240},{id:'F',name:'汽车与交通工程学院',top:356},
+  {id:'G',name:'',top:364},{id:'H',name:'',top:356},{id:'I',name:'',top:150},{id:'J',name:'',top:150}
 ];
-if(SD&&SD.twin){SD.twin.forEach(function(v,k){if(twinBuildings[k])twinBuildings[k].v=v})}
-function twinHeat(v){return v>=270?'#38BDF8':v>=200?'#3B82F6':v>=130?'#10B981':'#F59E0B'}
-function updateTwin(){
-  var maxV=316;
-  twinBuildings.forEach(function(b){
-    document.getElementById('val-'+b.id).textContent=b.v.toLocaleString('en-US')+' 次';
-    var dot=document.getElementById('dot-'+b.id);
-    dot.setAttribute('r',(2.8+b.v/maxV*1.8).toFixed(1));
-    dot.setAttribute('fill',twinHeat(b.v));
-    var beam=document.getElementById('beam-'+b.id);
-    var h=Math.round(10+b.v/maxV*24);
-    beam.setAttribute('height',h);
-    beam.setAttribute('y',b.top-h);
+function twinHeat(r){return r>=.75?'#38BDF8':r>=.5?'#3B82F6':r>=.25?'#10B981':'#F59E0B'}
+function renderTwin(){
+  var map={};collegesData().forEach(function(r){map[r.name]=r.n});
+  var vals={};
+  TWIN_MAP.forEach(function(b){
+    vals[b.id]=b.name?map[b.name]:(SIM.twinExtra[b.id]!=null?SIM.twinExtra[b.id]:null);
   });
-  var qps=Math.round(8+Math.random()*17);
-  document.getElementById('qpsVal').textContent=qps.toLocaleString('en-US');
+  var max=1;TWIN_MAP.forEach(function(b){if(vals[b.id]>max)max=vals[b.id]});
+  TWIN_MAP.forEach(function(b){
+    var v=vals[b.id];
+    var valEl=document.getElementById('val-'+b.id);
+    var dot=document.getElementById('dot-'+b.id);
+    var beam=document.getElementById('beam-'+b.id);
+    if(v==null){
+      if(valEl){valEl.textContent='—';valEl.setAttribute('fill','#41597A')}
+      if(dot){dot.setAttribute('r','2.4');dot.setAttribute('fill','#3B4A63');dot.classList.remove('tw-pulse')}
+      if(beam){beam.setAttribute('height','8');beam.setAttribute('y',b.top-8);beam.setAttribute('opacity','.25')}
+      return;
+    }
+    if(valEl){valEl.textContent=Number(v).toLocaleString('en-US')+' 次';valEl.setAttribute('fill',v>=max*.5?'#7DD3FC':'#9CC7FF')}
+    if(dot){dot.setAttribute('r',(3+v/max*2.6).toFixed(1));dot.setAttribute('fill',twinHeat(v/max));dot.classList.add('tw-pulse')}
+    if(beam){var h=Math.round(10+v/max*26);beam.setAttribute('height',h);beam.setAttribute('y',b.top-h);beam.setAttribute('opacity','.75')}
+  });
+  var qs=document.getElementById('qpsVal');if(qs)qs.textContent=SIM.qps.toFixed(1);
 }
-updateTwin();
 
-/* ============ 4. 业务场景排行 ============ */
-var scenes=[
-  {n:'教务教学',v:716,c:C.blue},{n:'学生管理',v:604,c:C.sky},{n:'科研管理',v:468,c:C.cyan},
-  {n:'后勤管理',v:326,c:C.green},{n:'教师工作',v:260,c:C.amber},{n:'其他特色',v:160,c:C.orange}
-];
-if(SD&&SD.scenes){SD.scenes.forEach(function(v,k){if(scenes[k])scenes[k].v=v})}
+/* ============ 4. 业务场景排行（真实分类访问量 TOP6） ============ */
+var SCENE_COLORS=[C.blue,C.sky,C.cyan,C.green,C.amber,C.orange];
 var chartScene=echarts.init(document.getElementById('chartScene'));
-var optScene={tooltip:tooltip({trigger:'item',formatter:function(p){return p.name+'<br/>调用量：<b>'+p.value.toLocaleString('en-US')+' 次</b>'}}),
+chartScene.setOption({tooltip:tooltip({trigger:'item',formatter:function(p){return p.name+'<br/>访问量：<b>'+Number(p.value).toLocaleString('en-US')+' 次</b>'}}),
   graphic:[
-    {id:'sceneTotal',type:'text',left:'center',top:'40%',style:{text:String(scenes.reduce(function(a,b){return a+b.v},0).toLocaleString('en-US')),fontSize:17,fontWeight:700,fill:'#EAF5FF',textAlign:'center'}},
-    {type:'text',left:'center',top:'53%',style:{text:'今日调用 (次)',fontSize:10,fill:'#5C7DA6',textAlign:'center'}}
+    {id:'sceneTotal',type:'text',left:'center',top:'40%',style:{text:'—',fontSize:17,fontWeight:700,fill:'#EAF5FF',textAlign:'center'}},
+    {type:'text',left:'center',top:'53%',style:{text:'累计访问 (次)',fontSize:10,fill:'#5C7DA6',textAlign:'center'}}
   ],
   series:[{type:'pie',radius:['55%','78%'],center:['50%','50%'],
     itemStyle:{borderColor:'rgba(8,18,38,.9)',borderWidth:2,borderRadius:3},
-    label:{show:false},emphasis:{scaleSize:5},
-    data:scenes.map(function(s){return{name:s.n,value:s.v,itemStyle:{color:s.c,shadowColor:s.c,shadowBlur:10}}})}]};
-chartScene.setOption(optScene);
-function renderSceneList(){
-  var max=scenes[0].v;
-  document.getElementById('sceneList').innerHTML=scenes.map(function(s){
-    return '<div class="sc-item"><span class="sc-name">'+s.n+'</span>'+
-      '<span class="sc-bar"><i style="width:'+(s.v/max*100)+'%;background:linear-gradient(90deg,'+s.c+',rgba(56,189,248,.3))"></i></span>'+
-      '<span class="sc-val">'+s.v.toLocaleString('en-US')+'<em>次</em></span></div>';
+    label:{show:false},emphasis:{scaleSize:5},data:[]}]});
+function renderScene(){
+  var sc=scenesData().slice(0,6);
+  var data=sc.map(function(s,i){return{name:s.label,value:Number(s.n)||0,c:SCENE_COLORS[i%SCENE_COLORS.length]}});
+  var total=data.reduce(function(a,b){return a+b.value},0);
+  chartScene.setOption({
+    graphic:[{id:'sceneTotal',style:{text:total?total.toLocaleString('en-US'):'—'}}],
+    series:[{data:data.map(function(d){return{name:d.name,value:d.value,itemStyle:{color:d.c,shadowColor:d.c,shadowBlur:10}}})}]
+  });
+  var list=document.getElementById('sceneList');
+  if(!data.length){list.innerHTML='<div class="empty-tip">暂无数据</div>';return}
+  var max=data[0].value||1;
+  list.innerHTML=data.map(function(d){
+    return '<div class="sc-item"><span class="sc-name">'+d.name+'</span>'+
+      '<span class="sc-bar"><i style="width:'+(d.value/max*100)+'%;background:linear-gradient(90deg,'+d.c+',rgba(56,189,248,.3))"></i></span>'+
+      '<span class="sc-val">'+d.value.toLocaleString('en-US')+'<em>次</em></span></div>';
   }).join('');
 }
-renderSceneList();
 
-/* ============ 5. 各学院调用排行（奖牌榜 · DOM 渲染） ============ */
-var DEPTS=[
-  {n:'物联网工程学院',v:336,tr:1},{n:'机械工程学院',v:278,tr:1},
-  {n:'控制工程学院',v:237,tr:1},{n:'集成电路学院',v:193,tr:0},
-  {n:'汽车与交通工程学院',v:168,tr:1},{n:'管理学院',v:137,tr:0},
-  {n:'财经学院',v:110,tr:1},{n:'设计艺术学院',v:86,tr:0},
-  {n:'文旅学院',v:68,tr:1},{n:'爱尔兰学院',v:44,tr:0}
-];
-if(SD&&SD.depts){DEPTS.forEach(function(d){for(var k=0;k<SD.depts.length;k++)
-  if(SD.depts[k].n===d.n){d.v=SD.depts[k].v;d.tr=SD.depts[k].tr;break}});
-  DEPTS.sort(function(a,b){return b.v-a.v});}
+/* ============ 5. 各学院访问排行（真实值 + 环比方向模拟） ============ */
+function trendUp(name){
+  var h=0;
+  for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))%997;
+  return h%3!==0;
+}
 function renderDept(){
-  var max=DEPTS[0].v,t3='';
-  for(var i=0;i<3;i++){var d=DEPTS[i];
+  var rows=collegesData().slice(0,10);
+  var max=rows.length?(Number(rows[0].n)||1):1;
+  var t3='';
+  for(var i=0;i<Math.min(3,rows.length);i++){
     t3+='<div class="dep-row g'+(i+1)+'">'
       +'<div class="medal">'+(i+1)+'</div>'
-      +'<div class="dep-name">'+d.n+'</div>'
-      +'<div class="dep-val">'+d.v.toLocaleString('en-US')+'<em>次</em></div></div>';}
-  document.getElementById('depTop3').innerHTML=t3;
+      +'<div class="dep-name">'+rows[i].name+'</div>'
+      +'<div class="dep-val">'+(Number(rows[i].n)||0).toLocaleString('en-US')+'<em>次</em></div></div>';
+  }
+  document.getElementById('depTop3').innerHTML=t3||'<div class="empty-tip">暂无数据</div>';
   var lis='';
-  for(var j=3;j<DEPTS.length;j++){var e=DEPTS[j];
+  for(var j=3;j<rows.length;j++){
+    var up=trendUp(rows[j].name);
     lis+='<div class="dep-li"><span class="no">'+(j+1)+'</span>'
-      +'<span class="nm">'+e.n+'</span>'
-      +'<span class="bar"><i style="width:'+(e.v/max*100).toFixed(1)+'%"></i></span>'
-      +'<span class="vl">'+e.v.toLocaleString('en-US')+'</span>'
-      +'<span class="tr '+(e.tr?'up':'dn')+'">'+(e.tr?'▲':'▼')+'</span></div>';}
+      +'<span class="nm">'+rows[j].name+'</span>'
+      +'<span class="bar"><i style="width:'+((Number(rows[j].n)||0)/max*100).toFixed(1)+'%"></i></span>'
+      +'<span class="vl">'+(Number(rows[j].n)||0).toLocaleString('en-US')+'</span>'
+      +'<span class="tr '+(up?'up':'dn')+'">'+(up?'▲':'▼')+'</span></div>';
+  }
   document.getElementById('depList').innerHTML=lis;
 }
-renderDept();
 
-/* ============ 5b. 算力资源圆环仪表 ============ */
-var RES=[{n:'CPU',v:72,c:'#38BDF8'},{n:'GPU',v:65,c:'#10B981'},{n:'内存',v:58,c:'#F59E0B'}];
-if(SD&&SD.res){SD.res.forEach(function(v,k){if(RES[k])RES[k].v=v})}
+/* ============ 6. KPI ============ */
+var kpiEls=[1,2,3,4,5,6].map(function(n){return document.getElementById('kpi'+n)});
+var kpiPrev=[0,0,0,0,0,0];
+function tweenNum(el,from,to,dec,fmt){
+  var t0=null,dur=900;
+  function step(ts){
+    if(!t0)t0=ts;var p=Math.min((ts-t0)/dur,1);
+    var e=1-Math.pow(1-p,3);
+    var v=from+(to-from)*e;
+    el.textContent=dec?fmt(v.toFixed(dec)):fmt(Math.round(v));
+    if(p<1)requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+function fmtInt(v){return Number(v).toLocaleString('en-US')}
+function fmtF(v){return Number(v).toFixed(2)}
+function setKpi(i,val,unit,footHTML,pct,dec){
+  var card=document.querySelectorAll('.kpi')[i-1];
+  var el=kpiEls[i-1], em=el.parentNode.querySelector('em');
+  if(val==null){
+    el.textContent='—';
+    if(em)em.style.display='none';
+  }else{
+    if(em){em.style.display='';em.textContent=unit}
+    tweenNum(el,kpiPrev[i-1],val,dec||0,dec?fmtF:fmtInt);kpiPrev[i-1]=val;
+  }
+  card.querySelector('.kpi-foot').innerHTML=footHTML;
+  var bar=card.querySelector('.kpi-bar i');
+  if(bar)bar.style.width=Math.max(0,Math.min(100,pct||0))+'%';
+}
+function renderKpi(){
+  var models=LIVE.models||[];
+  var local=models.filter(function(m){return (m.tags||[]).indexOf('本地部署')>=0}).length;
+  setKpi(1,models.length||null,'个',
+    models.length?('<span class="kpi-trend">本地 '+local+'</span>云端 '+(models.length-local)):'<span style="color:#4E6B8F">数据加载中</span>',
+    models.length?Math.round(local/models.length*100):0,0);
+
+  var dc=SIM.todayCalls-SIM.prevCalls;
+  var mx=Math.max.apply(null,SIM.daily.concat([1]));
+  setKpi(2,SIM.todayCalls,'次',
+    '<span class="kpi-trend up">▲ +'+fmtInt(dc)+'（+'+(dc/SIM.prevCalls*100).toFixed(1)+'%）</span>较昨日',
+    Math.round(SIM.todayCalls/mx*100),0);
+
+  var da=SIM.activeUsers-SIM.activePrev;
+  setKpi(3,SIM.activeUsers,'人',
+    '<span class="kpi-trend up">▲ +'+fmtInt(da)+'（+'+(da/SIM.activePrev*100).toFixed(1)+'%）</span>较昨日',
+    59,0);
+
+  var dt=(SIM.tokens-SIM.tokensPrev)/SIM.tokensPrev*100;
+  setKpi(4,SIM.tokens,'',
+    '<span class="kpi-trend up">▲ +'+dt.toFixed(1)+'%</span>较昨日',76,0);
+
+  var dl=SIM.latency-SIM.latencyPrev;
+  setKpi(5,SIM.latency,'秒',
+    '<span class="kpi-trend '+(dl<0?'down':'up')+'">'+(dl<0?'▼ -':'▲ +')+Math.abs(dl).toFixed(2)+'s</span>较昨日',42,2);
+
+  var ds=(SIM.success-SIM.successPrev);
+  setKpi(6,SIM.success,'%',
+    '<span class="kpi-trend up">▲ +'+ds.toFixed(2)+'%</span>较昨日',90,2);
+}
+
+/* ============ 7. 调用来源 / Token 构成（模拟，按本校量级） ============ */
+var chartSource=echarts.init(document.getElementById('chartSource'));
+chartSource.setOption({tooltip:tooltip({trigger:'item',formatter:function(p){return p.name+'<br/>占比：<b>'+p.value+'%</b>'}}),
+  legend:{orient:'vertical',right:6,top:'center',itemWidth:10,itemHeight:10,itemGap:12,
+    textStyle:{color:'#9CC7FF',fontSize:11.5}},
+  series:[{type:'pie',radius:['52%','74%'],center:['34%','50%'],
+    avoidLabelOverlap:true,itemStyle:{borderColor:'rgba(8,18,38,.9)',borderWidth:3,borderRadius:4},
+    label:{show:false},emphasis:{scaleSize:6,
+      label:{show:true,fontSize:13,fontWeight:700,color:'#DFF1FF',formatter:'{d}%'}},
+    data:SIM.source.map(function(d){return{name:d.name,value:d.value,itemStyle:{color:d.color,shadowColor:d.color,shadowBlur:10}}})}]});
+
+var chartToken=echarts.init(document.getElementById('chartToken'));
+chartToken.setOption({grid:{left:38,right:12,top:34,bottom:22},
+  tooltip:tooltip({trigger:'axis',axisPointer:{type:'shadow'},formatter:function(ps){var s=ps[0].name+'<br/>';ps.forEach(function(p){s+=p.marker+p.seriesName+'：'+(p.value*100).toLocaleString('en-US')+' 万 Tokens<br/>'});return s}}),
+  legend:{data:['输入 Token','输出 Token','嵌入向量'],textStyle:{color:C.axis,fontSize:10.5},itemWidth:12,itemHeight:8,right:6,top:2},
+  xAxis:Object.assign(baseAxis(),{type:'category',data:last7Dates(),axisLabel:{color:C.axis,fontSize:10}}),
+  yAxis:Object.assign(baseAxis(),{type:'value',name:'百万',nameTextStyle:{color:C.axis,fontSize:10},splitNumber:3,axisLabel:{color:C.axis,fontSize:10}}),
+  series:[
+    {name:'输入 Token',type:'bar',stack:'t',data:SIM.tokenDaily.input,barWidth:16,itemStyle:{color:C.blue,borderRadius:[0,0,0,0]}},
+    {name:'输出 Token',type:'bar',stack:'t',data:SIM.tokenDaily.output,itemStyle:{color:C.cyan}},
+    {name:'嵌入向量',type:'bar',stack:'t',data:SIM.tokenDaily.embed,itemStyle:{color:C.green,borderRadius:[3,3,0,0]}}
+  ]});
+
+/* ============ 8. 告警中心（模拟近几小时事件） ============ */
+var AL_CLS={err:'st-err',warn:'st-warn',info:'st-ok'};
+var AL_TXT={err:'严重',warn:'预警',info:'信息'};
+var AL_COLOR={err:C.red,warn:C.amber,info:C.blue};
+function renderAlerts(){
+  var a=SIM.alerts;
+  document.getElementById('alAll').textContent=a.all;
+  document.getElementById('alErr').textContent=a.err;
+  document.getElementById('alWarn').textContent=a.warn;
+  document.getElementById('logAlert').innerHTML='<ul>'+
+    a.rows.map(function(r){
+      return '<li><span class="log-time">'+r.ts+'</span>'+
+        '<span class="log-dot" style="background:'+AL_COLOR[r.lv]+';box-shadow:0 0 5px '+AL_COLOR[r.lv]+'"></span>'+
+        '<span class="log-desc">'+r.desc+'</span>'+
+        '<span class="log-status '+AL_CLS[r.lv]+'">'+AL_TXT[r.lv]+'</span></li>';
+    }).join('')+'</ul>';
+}
+
+/* ============ 9. 算力资源（模拟，245 一体机实况量级） ============ */
 function renderGauges(){
   var R=30,CIR=(2*Math.PI*R).toFixed(1);
-  document.getElementById('resWrap').innerHTML=RES.map(function(r){
+  document.getElementById('resWrap').innerHTML=SIM.res.map(function(r){
     var dash=(CIR*r.v/100).toFixed(1);
     return '<div class="gauge"><svg viewBox="0 0 78 78">'
       +'<circle cx="39" cy="39" r="'+R+'" fill="none" stroke="rgba(64,140,255,.12)" stroke-width="6"/>'
@@ -740,256 +911,65 @@ function renderGauges(){
       +'</svg><div class="gl">'+r.n+'</div></div>';
   }).join('');
 }
-renderGauges();
+function renderComputeBar(){
+  document.getElementById('qpsBar').textContent=SIM.qps.toFixed(1);
+  document.getElementById('gpuNodes').textContent=SIM.gpuNodes;
+}
 
-/* ============ 5. 调用来源分布（环形图·多色系） ============ */
-var chartSource=echarts.init(document.getElementById('chartSource'));
-var sourceData=[
-  {name:'校园门户 PC端',value:36.8,color:C.blue},
-  {name:'移动端 App',value:28.4,color:C.sky},
-  {name:'API 系统对接',value:17.6,color:C.cyan},
-  {name:'企业微信入口',value:10.2,color:C.green},
-  {name:'校内智能终端',value:4.6,color:C.amber},
-  {name:'其他',value:2.4,color:C.orange}
-];
-var optSource={tooltip:tooltip({trigger:'item',formatter:function(p){return p.name+'<br/>占比：<b>'+p.value+'%</b>'}}),
-  legend:{orient:'vertical',right:6,top:'center',itemWidth:10,itemHeight:10,itemGap:12,
-    textStyle:{color:'#9CC7FF',fontSize:11.5},formatter:function(n){return n}},
-  series:[{type:'pie',radius:['52%','74%'],center:['34%','50%'],
-    avoidLabelOverlap:true,itemStyle:{borderColor:'rgba(8,18,38,.9)',borderWidth:3,borderRadius:4},
-    label:{show:false},emphasis:{scaleSize:6,
-      label:{show:true,fontSize:13,fontWeight:700,color:'#DFF1FF',formatter:'{d}%'}},
-    data:sourceData.map(function(d){return{name:d.name,value:d.value,itemStyle:{color:d.color,shadowColor:d.color,shadowBlur:10}}})}]};
-chartSource.setOption(optSource);
-
-/* ============ 6. Token 消耗构成（近7天·堆叠柱状） ============ */
-var days=['08-09','08-10','08-11','08-12','08-13','08-14','08-15'];
-function genToken(){return[
-  days.map(function(){return Math.round(5.2+Math.random()*2)}),
-  days.map(function(){return Math.round(2.6+Math.random()*1.2)}),
-  days.map(function(){return Math.round(0.8+Math.random()*0.6)})];}
-var tokenData=genToken();
-if(SD&&SD.token){tokenData=SD.token}
-var chartToken=echarts.init(document.getElementById('chartToken'));
-var optToken={grid:{left:38,right:12,top:34,bottom:22},
-  tooltip:tooltip({trigger:'axis',axisPointer:{type:'shadow'},formatter:function(ps){var s=ps[0].name+'<br/>';ps.forEach(function(p){s+=p.marker+p.seriesName+'：'+(p.value*100).toLocaleString('en-US')+' 万 Tokens<br/>'});return s}}),
-  legend:{data:['输入 Token','输出 Token','嵌入向量'],textStyle:{color:C.axis,fontSize:10.5},itemWidth:12,itemHeight:8,right:6,top:2},
-  xAxis:Object.assign(baseAxis(),{type:'category',data:days,axisLabel:{color:C.axis,fontSize:10}}),
-  yAxis:Object.assign(baseAxis(),{type:'value',name:'百万',nameTextStyle:{color:C.axis,fontSize:10},splitNumber:3,axisLabel:{color:C.axis,fontSize:10}}),
-  series:[
-    {name:'输入 Token',type:'bar',stack:'t',data:tokenData[0],barWidth:16,itemStyle:{color:C.blue,borderRadius:[0,0,0,0]}},
-    {name:'输出 Token',type:'bar',stack:'t',data:tokenData[1],itemStyle:{color:C.cyan}},
-    {name:'嵌入向量',type:'bar',stack:'t',data:tokenData[2],itemStyle:{color:C.green,borderRadius:[3,3,0,0]}}
-  ]};
-chartToken.setOption(optToken);
-
-/* ============ 底部实时告警 ============ */
-function pad(n){return String(n).padStart(2,'0')}
-function nowHM(){var d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
-function rnd(a){return a[Math.floor(Math.random()*a.length)]}
-function pushLog(ulId,item){
-  var ul=document.querySelector('#'+ulId+' ul');
-  var li=document.createElement('li');li.className='new';li.innerHTML=item;
-  ul.appendChild(li);
-  while(ul.children.length>14)ul.removeChild(ul.firstChild);
-  var box=document.getElementById(ulId);box.scrollTop=box.scrollHeight;
-}
-/* ---- 告警池（分级：err 带恢复文案，真实高校平台频率/比例） ---- */
-var ERR_POOL=[
-  {t:function(){return rnd(['deepeek-r1-671b','qwen3','QWQ-32B'])+' 推理超时 '+(2.5+Math.random()*1.8).toFixed(1)+'s，已自动切换备用节点'},
-   rec:function(m){return m+' 已切回主节点，服务恢复正常'}},
-  {t:function(){return '智能制造工程中心 GPU 节点 0'+Math.ceil(Math.random()*4)+' 心跳丢失，训练任务已迁移'},
-   rec:function(m){return m.replace('心跳丢失，训练任务已迁移','重新上线，负载均衡已恢复')}},
-  {t:function(){return '智能推荐智能体并发达 '+Math.floor(40+Math.random()*50)+'，已触发限流保护（上课高峰）'},
-   rec:function(){return '并发回落至安全水位，限流已自动解除'}}
-];
-var WARN_POOL=[
-  {t:function(){return '智能填报任务排队 '+Math.floor(20+Math.random()*40)+'，预计延迟 '+(5+Math.floor(Math.random()*15))+' 分钟'}},
-  {t:function(){return '智能制造工程中心 GPU 集群负载 '+(86+Math.floor(Math.random()*8))+'%，已启动弹性扩容'}},
-  {t:function(){return '宿舍区晚高峰出口带宽占用 '+(72+Math.floor(Math.random()*12))+'%'}},
-  {t:function(){return '校园网出口延迟升至 '+(80+Math.floor(Math.random()*50))+'ms，链路自动切换中'}},
-  {t:function(){return rnd(['qwen2.5-instruct','bge-reranker-v2-m3'])+' 平均响应时长升至 '+(1.8+Math.random()).toFixed(2)+'s'}}
-];
-var INFO_POOL=[
-  {t:function(){return '弹性扩容完成：新增 '+Math.floor(1+Math.random()*3)+' 个推理实例'}},
-  {t:function(){return '智能推荐智能体缓存命中率优化至 '+(86+Math.floor(Math.random()*9))+'%'}},
-  {t:function(){return '新生 AI 素养通识课完成第 '+Math.floor(2+Math.random()*5)+' 批次开课'}},
-  {t:function(){return '图书馆 AI 阅览终端完成固件升级（'+Math.floor(6+Math.random()*14)+' 台）'}},
-  {t:function(){return rnd(['qwen3','智造锡言校本大模型'])+' '+rnd(['v3.2.1','v4.0.2'])+' 热更新生效，服务零中断'}},
-  {t:function(){return '知识库增量同步完成（'+Math.floor(800+Math.random()*600)+' 篇文档）'}},
-  {t:function(){return '每日全量安全审计完成，未发现异常'}}
-];
-var ALERT_CLS={err:'st-err',warn:'st-warn',info:'st-ok'};
-var ALERT_TXT={err:'严重',warn:'预警',info:'信息'};
-/* 初始计数与当前时刻挂钩（按全天节奏曲线插值，避免任何时候打开都是同一数字） */
-function initAlCount(){
-  var d=new Date(),h=d.getHours()+d.getMinutes()/60;
-  var tbl=[[0,1],[6,1],[7,1],[8,2],[11,5],[12,5],[13,5],[14,5],[16,8],
-    [17,8],[18,8],[19,8],[21,10],[22,10],[24,10]];
-  var all=tbl[0][1];
-  for(var k=1;k<tbl.length;k++){
-    if(h>=tbl[k-1][0]&&h<=tbl[k][0]){
-      var p=(h-tbl[k-1][0])/(tbl[k][0]-tbl[k-1][0]);
-      all=Math.round(tbl[k-1][1]+(tbl[k][1]-tbl[k-1][1])*p);break;
-    }
-  }
-  return{all:all,err:Math.min(1,Math.floor(all/8)),warn:Math.round(all*.28)};
-}
-var AL_CNT=initAlCount();
-if(SD&&SD.al){AL_CNT=SD.al}
-function alSync(){
-  document.getElementById('alAll').textContent=AL_CNT.all;
-  document.getElementById('alErr').textContent=AL_CNT.err;
-  document.getElementById('alWarn').textContent=AL_CNT.warn;
-}
-function alColor(lv){return lv==='err'?C.red:(lv==='warn'?C.amber:C.blue)}
-function alHTML(lv,desc,ts){
-  return '<span class="log-time">'+ts+'</span>'+
-    '<span class="log-dot" style="background:'+alColor(lv)+';box-shadow:0 0 5px '+alColor(lv)+'"></span>'+
-    '<span class="log-desc">'+desc+'</span>'+
-    '<span class="log-status '+ALERT_CLS[lv]+'">'+ALERT_TXT[lv]+'</span>';
-}
-function fmtTs(d){return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())}
-/* 去重选取：近期用过的模板不再重复出现 */
-var alRecent=[];
-function pickFrom(pool){
-  var cand=pool.filter(function(p){return alRecent.indexOf(p)<0});
-  if(!cand.length){alRecent=[];cand=pool}
-  var pick=cand[Math.floor(Math.random()*cand.length)];
-  alRecent.push(pick);if(alRecent.length>5)alRecent.shift();
-  return pick;
-}
-/* 时段感知间隔（250 人量级低量平台：全天约 10~12 条）
-   密集窗口(上课/晚自习核心) 40~80min · 普通 90~150min · 平静 3~5h · 深夜 6~10h */
-function alertGap(){
-  var h=new Date().getHours();
-  if([8,9,10,15,16,20,21].indexOf(h)>=0)return 2400000+Math.random()*2400000;
-  if([7,11,14,17,19,22,23].indexOf(h)>=0)return 5400000+Math.random()*3600000;
-  if([0,12,13,18].indexOf(h)>=0)return 10800000+Math.random()*7200000;
-  return 21600000+Math.random()*14400000;
-}
-var alTimer=null;
-function scheduleAlert(){
-  if(alTimer)clearTimeout(alTimer);
-  alTimer=setTimeout(pushAlert,alertGap());
-}
-var curAlert=null;
-function pushAlert(){
-  var r=Math.random(),lv;
-  if(r<.08&&AL_CNT.err<1)lv='err';       /* 严重占比约 8%，当日封顶 1 条 */
-  else if(r<.36)lv='warn';
-  else lv='info';
-  var pool=lv==='err'?ERR_POOL:lv==='warn'?WARN_POOL:INFO_POOL;
-  var pick=pickFrom(pool);curAlert=pick;
-  var desc=pick.t();
-  AL_CNT.all++;
-  if(lv==='err'){AL_CNT.err++;
-    var src=desc.split(' ')[0];
-    setTimeout(function(){                     /* 严重告警后 30~50s 跟进恢复通知 */
-      pushLog('logAlert',alHTML('info',pick.rec(src),fmtTs(new Date())));
-    },30000+Math.random()*20000);
-  }
-  else if(lv==='warn')AL_CNT.warn++;
-  alSync();
-  pushLog('logAlert',alHTML(lv,desc,fmtTs(new Date())));
-  saveState();
-  scheduleAlert();
-}
-alSync();
-/* 预填 5 条历史告警：时间戳按间隔往前回溯，级别真实配比（1 预警 + 4 信息） */
-(function(){
-  var pre=[
-    {lv:'warn',p:WARN_POOL[1]},{lv:'info',p:INFO_POOL[1]},{lv:'info',p:INFO_POOL[0]},
-    {lv:'info',p:INFO_POOL[4]},{lv:'info',p:INFO_POOL[3]}
-  ];
-  var back=0,now=Date.now();
-  pre.forEach(function(a){
-    back+=alertGap()*1.2;
-    pushLog('logAlert',alHTML(a.lv,a.p.t(),fmtTs(new Date(now-back))));
+/* ============ 10. 渲染 + 刷新 ============ */
+function renderTrend(){
+  var d7=(LIVE.ov&&LIVE.ov.chat7d)||[];
+  var xs=(d7.length===7)?d7.map(function(r){return r.d}):last7Dates();
+  chartTrend.setOption({
+    xAxis:{data:xs},
+    series:[{data:SIM.daily.slice()}]
   });
-  alRecent=pre.map(function(a){return a.p});
-})();
-scheduleAlert();
-
-/* ============ KPI 数字滚动 ============ */
-function tweenNum(el,from,to,dec,fmt){
-  var t0=null,dur=1100;
-  function step(ts){
-    if(!t0)t0=ts;var p=Math.min((ts-t0)/dur,1);
-    var e=1-Math.pow(1-p,3);
-    var v=from+(to-from)*e;
-    el.textContent=dec?fmt(v.toFixed(dec)):fmt(Math.round(v));
-    if(p<1)requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
+  chartToken.setOption({xAxis:{data:xs}});
 }
-function fmtInt(v){return v.toLocaleString('en-US')}
-function fmtF(v){return v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
-var kpiState=[{v:11,dec:0,f:fmtInt},{v:2580,dec:0,f:fmtInt},{v:250,dec:0,f:fmtInt},
-  {v:11684633,dec:0,f:fmtInt},{v:1.28,dec:2,f:fmtF},{v:99.92,dec:2,f:fmtF}];
-var kpiEls=[1,2,3,4,5,6].map(function(n){return document.getElementById('kpi'+n)});
-if(SD&&SD.kpi){
-  for(var ki=1;ki<6;ki++)if(SD.kpi[ki]!=null)kpiState[ki].v=SD.kpi[ki];
-}
-for(var kj=1;kj<6;kj++)kpiEls[kj].textContent=kpiState[kj].f(kpiState[kj].v);
-setInterval(function(){
-  kpiState.forEach(function(s,i){
-    var nv;
-    if(i===1){nv=s.v+(Math.random()<.2?1:0)}
-    else if(i===3){nv=s.v+Math.round(500+Math.random()*300)}
-    else if(i===4){nv=+(s.v+(Math.random()*.08-.04)).toFixed(2);nv=Math.min(2.2,Math.max(.8,nv))}
-    else if(i===5){nv=+(s.v+(Math.random()*.03-.015)).toFixed(2);nv=Math.min(100,Math.max(99,nv))}
-    else if(i===0){nv=s.v}
-    else{nv=+(s.v*(1+(Math.random()*.02-.01))).toFixed(s.dec)}
-    if(i===2)nv=Math.min(300,Math.max(200,Math.round(nv)));
-    tweenNum(kpiEls[i],s.v,nv,s.dec,s.f);s.v=nv;
+function renderAll(){
+  renderKpi();
+  renderTrend();
+  var rank=(LIVE.agents||[]).filter(function(a){return !a.isBuilding})
+    .slice().sort(function(a,b){return (b.visitCount||0)-(a.visitCount||0)}).slice(0,10);
+  chartRank.setOption({
+    yAxis:{data:rank.map(function(a){return a.name})},
+    series:[{data:rank.map(function(a){return a.visitCount||0})}]
   });
-  saveState();
-},5000);
-
-/* ============ 图表实时刷新 ============ */
-setInterval(function(){
-  /* 趋势图滚动窗口 */
-  trendData.shift();trendOk.shift();
-  var last=trendData[trendData.length-1];
-  var b=Math.max(18,Math.round(last+(124-last)*.25+Math.random()*40-20));trendData.push(b);
-  trendOk.push(Math.round(b*(.986+Math.random()*.012)));
-  chartTrend.setOption({series:[{data:trendData},{data:trendOk}]});
-  /* 排行微调（只增：今日累积量只会长） */
-  rankVals=rankVals.map(function(v){return v+Math.max(1,Math.round(v*Math.random()*.003))});
-  chartRank.setOption({series:[{data:rankVals}]});
-  /* 数字孪生校园更新（只增） */
-  twinBuildings.forEach(function(b){b.v+=Math.max(1,Math.round(b.v*Math.random()*.004))});
-  updateTwin();
-  /* 场景微调（只增后归一到 KPI 今日调用总量，保持口径一致） */
-  scenes.forEach(function(s){s.v+=Math.max(1,Math.round(s.v*Math.random()*.004))});
-  var kTarget=(typeof kpiState!=='undefined'&&kpiState[1])?kpiState[1].v:2580;
-  var rawTot=scenes.reduce(function(a,b){return a+b.v},0);
-  scenes.forEach(function(s){s.v=Math.max(100,Math.round(s.v*kTarget/rawTot))});
-  var max=scenes[0].v;
-  var sceneTotal=scenes.reduce(function(a,b){return a+b.v},0);
-  chartScene.setOption({graphic:[{id:'sceneTotal',style:{text:sceneTotal.toLocaleString('en-US')}}],
-    series:[{data:scenes.map(function(s){return{name:s.n,value:s.v,itemStyle:{color:s.c,shadowColor:s.c,shadowBlur:10}}})}]});
-  document.getElementById('sceneList').innerHTML=scenes.map(function(s){
-    return '<div class="sc-item"><span class="sc-name">'+s.n+'</span>'+
-      '<span class="sc-bar"><i style="width:'+(s.v/max*100)+'%;background:linear-gradient(90deg,'+s.c+',rgba(56,189,248,.3))"></i></span>'+
-      '<span class="sc-val">'+s.v.toLocaleString('en-US')+'<em>次</em></span></div>';
-  }).join('');
-  /* 学院榜单微调（只增）+ 重排 */
-  DEPTS.forEach(function(d){d.v+=Math.max(1,Math.round(d.v*Math.random()*.003));
-    if(Math.random()<.05)d.tr=d.tr?0:1});
-  DEPTS.sort(function(a,b){return b.v-a.v});
+  renderTwin();
+  renderScene();
   renderDept();
-  /* 算力圆环 + QPS 联动 */
-  RES.forEach(function(r){r.v=Math.max(15,Math.min(95,r.v+Math.round(Math.random()*6-3)))});
+}
+var loading=false;
+function refresh(){
+  if(loading)return;loading=true;
+  Promise.all([
+    apiGet('/agents?size=300&includeBuilding=1&includeDisabled=1'),
+    apiGet('/models?category=general&size=50'),
+    apiGet('/models?category=vertical&size=50'),
+    apiGet('/insight/overview',true)
+  ]).then(function(rs){
+    var ag=pickData(rs[0]),mg=pickData(rs[1]),mv=pickData(rs[2]);
+    if(ag)LIVE.agents=ag.records||[];
+    if(mg||mv)LIVE.models=(mg?mg.records||[]:[]).concat(mv?mv.records||[]:[]);
+    LIVE.ov=pickData(rs[3]);
+    renderAll();
+    loading=false;
+  }).catch(function(){loading=false});
+}
+
+/* ---- 启动 ---- */
+renderKpi();renderTwin();renderScene();renderDept();renderAlerts();renderGauges();renderComputeBar();
+refresh();
+setInterval(refresh,60000);
+setInterval(function(){                     /* 算力与吞吐小幅波动，保持"活"但不夸张 */
+  SIM.res.forEach(function(r){
+    r.v=Math.max(r.lo,Math.min(r.hi,r.v+(Math.random()<.5?-1:1)));
+  });
   renderGauges();
-  document.getElementById('qpsBar').textContent=(8+Math.round(Math.random()*17)).toLocaleString('en-US');
-  if(Math.random()<.2)document.getElementById('gpuNodes').textContent=(5+Math.floor(Math.random()*3))+'/8';
-  /* Token 滚动（按基线量级生成新一天数据，防漂移） */
-  var nt=genToken();tokenData.forEach(function(a,i){a.shift();a.push(nt[i][0])});
-  chartToken.setOption({series:[{data:tokenData[0]},{data:tokenData[1]},{data:tokenData[2]}]});
-  saveState();
-},4000);
+  SIM.qps=Math.max(1.1,Math.min(2.4,+(SIM.qps+(Math.random()*.2-.1)).toFixed(1)));
+  renderComputeBar();
+  var qs=document.getElementById('qpsVal');if(qs)qs.textContent=SIM.qps.toFixed(1);
+},10000);
 </script>
 </body>
 </html>

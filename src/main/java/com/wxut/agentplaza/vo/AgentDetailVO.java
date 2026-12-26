@@ -21,4 +21,6 @@ public class AgentDetailVO {
     private Long visitCount;
     private Integer collegeId;
     private String collegeName;
+    /** 推荐问题（| 分隔，聊天页 placeholder 轮换） */
+    private String suggest;
 }

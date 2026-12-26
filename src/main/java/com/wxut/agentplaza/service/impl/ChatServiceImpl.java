@@ -75,9 +75,10 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
-    public ChatSessionVO getSession(String sessionId) {
+    public ChatSessionVO getSession(String sessionId, Long userId) {
         ChatSession session = sessionMapper.selectById(sessionId);
         if (session == null) throw new BusinessException("会话不存在");
+        assertOwner(session, userId);
         ChatSessionVO vo = toSessionVO(session);
         List<ChatMessage> messages = messageMapper.selectList(
                 new LambdaQueryWrapper<ChatMessage>().eq(ChatMessage::getSessionId, sessionId).orderByAsc(ChatMessage::getCreatedAt));
@@ -86,15 +87,25 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
-    public void deleteSession(String sessionId) {
+    public void deleteSession(String sessionId, Long userId) {
+        ChatSession session = sessionMapper.selectById(sessionId);
+        if (session == null) throw new BusinessException("会话不存在");
+        assertOwner(session, userId);
         sessionMapper.deleteById(sessionId);
+    }
+
+    /** 会话归属校验：仅会话所有者可读/写/删（管理员审计走 /admin/conversations 只读接口）。 */
+    private void assertOwner(ChatSession session, Long userId) {
+        if (userId == null || session.getUserId() == null || !session.getUserId().equals(userId)) {
+            throw new BusinessException(403, "无权操作此会话");
+        }
     }
 
     @Override
     public ChatMessageVO sendMessage(String sessionId, Long userId, ChatMessageDTO dto) {
         ChatSession session = sessionMapper.selectById(sessionId);
         if (session == null) throw new BusinessException("会话不存在");
-        if (!session.getUserId().equals(userId)) throw new BusinessException("无权操作此会话");
+        assertOwner(session, userId);
         // 会话存在时也强制校验（权限可能中途收紧）
         assertAgentAllowed(userId, agentMapper.selectById(session.getAgentId()));
         ChatMessage userMsg = new ChatMessage();
@@ -112,7 +123,10 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
-    public PageResult<ChatMessageVO> listMessages(String sessionId, int page, int size) {
+    public PageResult<ChatMessageVO> listMessages(String sessionId, Long userId, int page, int size) {
+        ChatSession session = sessionMapper.selectById(sessionId);
+        if (session == null) throw new BusinessException("会话不存在");
+        assertOwner(session, userId);
         IPage<ChatMessage> result = messageMapper.selectPage(new Page<>(page, size),
                 new LambdaQueryWrapper<ChatMessage>().eq(ChatMessage::getSessionId, sessionId).orderByAsc(ChatMessage::getCreatedAt));
         PageResult<ChatMessageVO> pr = new PageResult<>();

@@ -40,32 +40,31 @@ class PermissionDefaultsEquivalenceTest {
 
     private static Set<String> userDefault() {
         return new HashSet<>(Arrays.asList(
-            "plaza.view", "chat.college", "teacher.form", "kb.use",
-            "insight.funding", "insight.safety", "insight.academic", "insight.mental",
-            "insight.employment", "insight.export"));
+            "plaza.view", "chat.college", "industry.view", "teacher.form", "kb.use", "agent.create"));
     }
 
     private static Set<String> collegeAdminDefault() {
         return new HashSet<>(Arrays.asList(
-            "plaza.view", "chat.college", "teacher.form", "kb.use", "dev.entry",
-            "insight.funding", "insight.safety", "insight.academic", "insight.mental",
-            "insight.employment", "insight.export", "admin.dashboard"));
+            "plaza.view", "chat.college", "industry.view", "teacher.form", "kb.use", "agent.create", "dev.entry",
+            "admin.dashboard", "data.view", "data.manage"));
     }
 
     private static Set<String> leaderDefault() {
         return new HashSet<>(Arrays.asList(
-            "plaza.view", "chat.college", "chat.all",
-            "insight.funding", "insight.safety", "insight.academic", "insight.mental",
-            "insight.employment", "insight.export", "teacher.form", "kb.use", "dev.entry"));
+            "plaza.view", "chat.college", "chat.all", "industry.view",
+            "insight.access", "insight.funding", "insight.safety", "insight.academic", "insight.mental",
+            "insight.employment", "insight.export", "teacher.form", "kb.use", "agent.create", "dev.entry",
+            "data.view", "data.manage"));
     }
 
     private static Set<String> adminDefault() {
         return new HashSet<>(Arrays.asList(
-            "plaza.view", "chat.college", "chat.all",
-            "insight.funding", "insight.safety", "insight.academic", "insight.mental",
-            "insight.employment", "insight.export", "teacher.form", "kb.use", "dev.entry",
+            "plaza.view", "chat.college", "chat.all", "industry.view",
+            "insight.access", "insight.funding", "insight.safety", "insight.academic", "insight.mental",
+            "insight.employment", "insight.export", "teacher.form", "kb.use", "kb.manage", "dev.entry",
+            "data.view", "data.manage",
             "admin.dashboard", "admin.agent", "admin.model", "admin.user", "admin.config",
-            "admin.file", "admin.log", "admin.xixi"));
+            "admin.file", "admin.log", "admin.industry", "admin.xixi", "admin.quality", "agent.create"));
     }
 
     /** 构造 PermissionServiceImpl：mock 3 个 mapper + 真 FeatureServiceImpl（无配置→内置默认）。 */

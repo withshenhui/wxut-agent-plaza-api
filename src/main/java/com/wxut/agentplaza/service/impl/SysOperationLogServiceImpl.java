@@ -43,10 +43,15 @@ public class SysOperationLogServiceImpl implements SysOperationLogService {
     }
 
     @Override
-    public PageResult<Map<String, Object>> listLogs(String username, String operation, int page, int size) {
+    public PageResult<Map<String, Object>> listLogs(String keyword, String from, String to, int page, int size) {
         LambdaQueryWrapper<SysOperationLog> wrapper = new LambdaQueryWrapper<>();
-        if (username != null && !username.isEmpty()) wrapper.like(SysOperationLog::getUsername, username);
-        if (operation != null && !operation.isEmpty()) wrapper.like(SysOperationLog::getOperation, operation);
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(SysOperationLog::getUsername, keyword)
+                    .or().like(SysOperationLog::getOperation, keyword)
+                    .or().like(SysOperationLog::getIp, keyword));
+        }
+        if (from != null && !from.isEmpty()) wrapper.ge(SysOperationLog::getCreateTime, from + " 00:00:00");
+        if (to != null && !to.isEmpty()) wrapper.le(SysOperationLog::getCreateTime, to + " 23:59:59");
         wrapper.orderByDesc(SysOperationLog::getCreateTime);
         Page<SysOperationLog> p = logMapper.selectPage(new Page<>(page, size), wrapper);
 

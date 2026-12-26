@@ -41,6 +41,19 @@ public class IndustryFeedServiceTest {
         return n;
     }
 
+    /** 显式指定发布日期与抓取时间，用于时间排序断言（null 表示库里缺失） */
+    private IndNews newsAt(long id, String domain, int importance, LocalDate pub, java.time.LocalDateTime fetched) {
+        IndNews n = news(id, domain, importance, "t" + id, "");
+        n.setPublishDate(pub);
+        n.setFetchedAt(fetched);
+        return n;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> cardsOf(Map<String, Object> r) {
+        return (List<Map<String, Object>>) r.get("cards");
+    }
+
     private void setup(List<Map<String, Object>> domains, List<IndNews> pool) {
         industry = mock(IndustryService.class);
         um = mock(SysUserMapper.class); cm = mock(SysCollegeMapper.class);
@@ -139,5 +152,90 @@ public class IndustryFeedServiceTest {
         when(emp.profile("1112232115")).thenThrow(new RuntimeException("245 down"));
         Map<String, Object> r = svc.push(22L);
         assertEquals(1, ((List<?>) r.get("cards")).size()); // 不抛错，全域兜底
+    }
+
+    // ---- 时间优先排序（首页行业动态要显示最新数据） ----
+
+    /** 新日期压过旧日期的高权重：时间是第一排序键，importance 只在同日内生效 */
+    @Test
+    public void feedOrdersNewestFirstEvenAgainstHigherImportance() {
+        LocalDate today = LocalDate.now();
+        setup(Arrays.asList(dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList())),
+                Arrays.asList(newsAt(1, "zhizao", 92, today.minusDays(3), null),
+                              newsAt(2, "wulian", 50, today.minusDays(1), null)));
+        List<Map<String, Object>> cards = cardsOf(svc.feed(null, 5));
+        assertEquals(2L, cards.get(0).get("id"));
+        assertEquals(1L, cards.get(1).get("id"));
+    }
+
+    /** 发布日期缺失（库里占 40%）回落抓取时间，今天刚收录的排最前，不被当成最旧 */
+    @Test
+    public void nullPublishDateFallsBackToFetchedAtAndWins() {
+        LocalDate today = LocalDate.now();
+        setup(Arrays.asList(dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList())),
+                Arrays.asList(newsAt(1, "zhizao", 92, today.minusDays(3), null),
+                              newsAt(2, "wulian", 50, null, today.atTime(1, 5))));
+        List<Map<String, Object>> cards = cardsOf(svc.feed(null, 5));
+        assertEquals(2L, cards.get(0).get("id"));
+    }
+
+    /** 发布日期与抓取时间都缺 → 排最后，不靠权重插到前面 */
+    @Test
+    public void itemWithNoDateAtAllSortsLast() {
+        LocalDate today = LocalDate.now();
+        setup(Arrays.asList(dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList())),
+                Arrays.asList(newsAt(1, "zhizao", 99, null, null),
+                              newsAt(2, "wulian", 10, today.minusDays(5), null)));
+        List<Map<String, Object>> cards = cardsOf(svc.feed(null, 5));
+        assertEquals(2L, cards.get(0).get("id"));
+        assertEquals(1L, cards.get(1).get("id"));
+    }
+
+    /** 卡片输出排序用的有效日期并标明来源，前端才能诚实区分「发布」与「收录」 */
+    @Test
+    public void cardsExposeEffectiveDateAndKind() {
+        LocalDate today = LocalDate.now();
+        setup(Arrays.asList(dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList())),
+                Arrays.asList(newsAt(1, "zhizao", 60, today.minusDays(2), today.atTime(1, 5)),
+                              newsAt(2, "wulian", 50, null, today.atTime(1, 5))));
+        List<Map<String, Object>> cards = cardsOf(svc.feed(null, 5));
+        Map<String, Object> withPub = cards.stream().filter(c -> Long.valueOf(1L).equals(c.get("id")))
+                .findFirst().orElseThrow(AssertionError::new);
+        Map<String, Object> noPub = cards.stream().filter(c -> Long.valueOf(2L).equals(c.get("id")))
+                .findFirst().orElseThrow(AssertionError::new);
+        assertEquals(today.minusDays(2).toString(), withPub.get("date"));
+        assertEquals("publish", withPub.get("dateKind"));
+        assertEquals(today.minusDays(2).toString(), withPub.get("publishDate"));
+        assertEquals(today.toString(), noPub.get("date"));
+        assertEquals("fetched", noPub.get("dateKind"));
+        assertNull(noPub.get("publishDate")); // 不拿收录日期冒充发布日期
+    }
+
+    /** 同一天内仍按学院相关度优先：个性化不因时间排序而丢失 */
+    @Test
+    public void sameDateStillRanksPrimaryDomainFirst() {
+        LocalDate today = LocalDate.now();
+        List<Map<String, Object>> ds = Arrays.asList(
+                dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList("机械")),
+                dom("gaoxiao", "高等教育与产教融合", Arrays.asList(), Arrays.asList()));
+        setup(ds, Arrays.asList(newsAt(1, "gaoxiao", 99, today, null),
+                              newsAt(2, "zhizao", 50, today, null)));
+        SysCollege c = new SysCollege(); c.setCode("jx"); c.setName("机械工程学院");
+        when(um.selectById(22L)).thenReturn(student(5));
+        when(cm.selectById(5)).thenReturn(c);
+        when(emp.profile("1112232115")).thenReturn(new LinkedHashMap<>());
+        List<Map<String, Object>> cards = cardsOf(svc.push(22L));
+        assertEquals(2L, cards.get(0).get("id"));
+    }
+
+    /** 开屏推送与信息流共用同一排序：push 也必须最新在前 */
+    @Test
+    public void pushAlsoOrdersNewestFirst() {
+        LocalDate today = LocalDate.now();
+        setup(Arrays.asList(dom("zhizao", "智能制造", Arrays.asList("jx"), Arrays.asList())),
+                Arrays.asList(newsAt(1, "zhizao", 92, today.minusDays(6), null),
+                              newsAt(2, "zhizao", 40, today, null)));
+        List<Map<String, Object>> cards = cardsOf(svc.push(null));
+        assertEquals(2L, cards.get(0).get("id"));
     }
 }

@@ -30,7 +30,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin/conversations")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("@authz.has('admin.log')")
 public class AdminConversationsController {
 
     private final JdbcTemplate jdbcTemplate;

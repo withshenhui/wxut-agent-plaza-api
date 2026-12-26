@@ -3,6 +3,7 @@ package com.wxut.agentplaza.controller;
 import com.wxut.agentplaza.config.CasConfig;
 import com.wxut.agentplaza.config.CasOriginResolver;
 import com.wxut.agentplaza.entity.SysUser;
+import com.wxut.agentplaza.security.JwtTokenProvider;
 import com.wxut.agentplaza.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,8 +36,9 @@ import java.util.regex.Pattern;
  * 客户端 POST /auth-api/v0/dsh/auth_exchange 换长期 token。
  *
  * 路径全部在域名根下（nginx location / 已反代 Tomcat /agent-plaza/，无需 nginx 改动），
- * 因为客户端的 platformOrigin 校验要求纯 origin（无路径前缀）。会话为服务端内存态，
- * Tomcat 重启后客户端收 40003 重新走登录即可。
+ * 因为客户端的 platformOrigin 校验要求纯 origin（无路径前缀）。会话签发为
+ * "cas-" + JWT（scope=platform-session，30 天有效期），Tomcat 重启后仍有效；
+ * 旧版内存态随机 token 仍兼容（12 小时，重启后客户端收 40003 重新登录即可）。
  */
 @Slf4j
 @RestController
@@ -46,6 +48,7 @@ public class DshAccountController {
     private final AuthService authService;
     private final CasConfig casConfig;
     private final CasOriginResolver originResolver;
+    private final JwtTokenProvider jwtTokenProvider;
 
     private static final SecureRandom RANDOM = new SecureRandom();
     /** 客户端回环回调仅允许 loopback 形态（与 dsh loginOrigin 同口径），防开放重定向 */
@@ -56,7 +59,8 @@ public class DshAccountController {
 
     private static final long PENDING_TTL_MS = 10 * 60 * 1000L;   // authorize 链路最长 10 分钟
     private static final long GRANT_TTL_MS = 5 * 60 * 1000L;      // code 换 token 窗口
-    private static final long SESSION_TTL_MS = 12 * 60 * 60 * 1000L; // 登录态 12 小时
+    private static final long SESSION_TTL_MS = 12 * 60 * 60 * 1000L; // 旧内存态登录 12 小时
+    private static final long PLATFORM_SESSION_TTL_MS = 30L * 24 * 60 * 60 * 1000L; // JWT 登录态 30 天
 
     /** state -> 回调地址与过期时间 */
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
@@ -172,8 +176,9 @@ public class DshAccountController {
         if (g == null) {
             return error(40003);
         }
-        String token = "cas-" + randomToken();
-        sessions.put(token, new Session(g.username, g.name, System.currentTimeMillis() + SESSION_TTL_MS));
+        String token = "cas-" + jwtTokenProvider.generatePlatformSessionToken(
+                g.username, g.name, PLATFORM_SESSION_TTL_MS);
+        sessions.put(token, new Session(g.username, g.name, System.currentTimeMillis() + PLATFORM_SESSION_TTL_MS));
         String origin = originResolver.resolveOrigin(request);
         Map<String, Object> user = new LinkedHashMap<>();
         user.put("id", g.username);
@@ -274,11 +279,24 @@ public class DshAccountController {
     // 内部工具
     // ---------------------------------------------------------------------
 
+    /** 供客户端上报等内部端点复用登录态：返回当前 token 对应工号，无效为 null（不抛错） */
+    public String usernameForRequest(HttpServletRequest request) {
+        Session s = session(request);
+        return s == null ? null : s.username;
+    }
+
     private Session session(HttpServletRequest request) {
         sweep();
         String token = request.getHeader("x-dsh-auth-token");
         if (token == null) {
             return null;
+        }
+        // 新签发的是 "cas-" + JWT（跨 Tomcat 重启有效）；兼容旧的内存态随机 token
+        if (token.startsWith("cas-") && token.indexOf('.') > 0) {
+            String[] claims = jwtTokenProvider.parsePlatformSessionToken(token.substring(4));
+            if (claims != null) {
+                return new Session(claims[0], claims[1], Long.MAX_VALUE / 2);
+            }
         }
         Session s = sessions.get(token);
         if (s == null || s.expiresAt < System.currentTimeMillis()) {

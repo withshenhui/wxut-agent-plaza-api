@@ -43,6 +43,9 @@ public class FormExportService {
         if (tplBytes == null) return null;
 
         Map<String, String> vals = fieldValues(record);
+        if (isHorizontalProject(tpl)) {
+            return exportHorizontalProject(tplBytes, vals);
+        }
 
         try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(tplBytes))) {
             List<XWPFTable> tables = doc.getTables();
@@ -107,6 +110,173 @@ public class FormExportService {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             doc.write(out);
             return out.toByteArray();
+        }
+    }
+
+    // ================= 横向项目立项申请表（按标签定位单元格填充） =================
+
+    private static final String HX_DEV_1 = "使用学校重大设备或教学资源（指使用单台价值二十万元及以上的设备、设施）";
+    private static final String HX_DEV_2 = "使用学校普通实验实训设备或教学资源";
+    private static final String HX_DEV_3 = "其他";
+    private static final String[] HX_CONTRACT_TYPES = {"技术开发", "技术服务", "技术咨询", "技术转让", "技术许可"};
+
+    private boolean isHorizontalProject(FormTemplate tpl) {
+        String n = tpl == null ? "" : String.valueOf(tpl.getName());
+        String f = tpl == null ? "" : String.valueOf(tpl.getFilePath());
+        return n.contains("横向项目") || f.contains("hxxmlx");
+    }
+
+    /**
+     * 横向项目立项申请表导出：在原版式上按栏位标签找到右侧内容格写入；选项行按值把 Wingdings 2
+     * 复选框改成 ☑（F052）或 □（F0A3）；承诺与审批签章区保持模板原文及留白不触碰。
+     */
+    private byte[] exportHorizontalProject(byte[] tplBytes, Map<String, String> vals) throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(tplBytes))) {
+            List<XWPFTable> tables = doc.getTables();
+            if (tables.isEmpty()) throw new IllegalStateException("模板表格结构异常（未找到表格）");
+            XWPFTable table = tables.get(0);
+            String[] labels = {"项目名称", "合作单位", "合同金额（万元）", "项目负责人", "联系方式", "所在部门", "项目起止时间"};
+            for (String lb : labels) {
+                fillLabelValue(table, lb, vals.getOrDefault(lb, ""));
+            }
+            fillChoiceCells(table, "合同类别", vals.getOrDefault("合同类别", ""), HX_CONTRACT_TYPES);
+            fillChoiceParas(table, "设备资源使用情况", vals.getOrDefault("设备资源使用情况", ""),
+                    new String[]{HX_DEV_1, HX_DEV_2, HX_DEV_3});
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            doc.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    private static String normText(String s) {
+        return s == null ? "" : s.replaceAll("\\s+", "").replace("\u3000", "").trim();
+    }
+
+    private String cellText(XWPFTableCell cell) {
+        if (cell == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (XWPFParagraph p : cell.getParagraphs()) {
+            String t = p.getText();
+            if (t != null) b.append(t);
+        }
+        return b.toString();
+    }
+
+    private XWPFTableRow findRowByLabel(XWPFTable table, String label) {
+        String want = normText(label);
+        for (XWPFTableRow row : table.getRows()) {
+            for (XWPFTableCell c : row.getTableCells()) {
+                if (want.equals(normText(cellText(c)))) return row;
+            }
+        }
+        return null;
+    }
+
+    private int labelIndex(XWPFTableRow row, String label) {
+        String want = normText(label);
+        List<XWPFTableCell> cells = row.getTableCells();
+        for (int i = 0; i < cells.size(); i++) {
+            if (want.equals(normText(cellText(cells.get(i))))) return i;
+        }
+        return -1;
+    }
+
+    /** 标签右侧内容格写入（保留原字体字号） */
+    private void fillLabelValue(XWPFTable table, String label, String value) {
+        XWPFTableRow row = findRowByLabel(table, label);
+        if (row == null) {
+            log.warn("智能填报横向表导出：未找到栏位标签「{}」", label);
+            return;
+        }
+        int idx = labelIndex(row, label);
+        List<XWPFTableCell> cells = row.getTableCells();
+        if (idx < 0 || idx + 1 >= cells.size()) return;
+        setCellTextPreserveStyle(cells.get(idx + 1), value == null ? "" : value.trim());
+    }
+
+    /** 单选选项行（每个选项独立单元格）：找到「合同类别」行，按选项文本勾选对应格 */
+    private void fillChoiceCells(XWPFTable table, String label, String selected, String[] options) {
+        XWPFTableRow row = findRowByLabel(table, label);
+        if (row == null) return;
+        int idx = labelIndex(row, label);
+        List<XWPFTableCell> cells = row.getTableCells();
+        String sel = normText(selected);
+        for (int j = idx + 1; j < cells.size(); j++) {
+            XWPFTableCell c = cells.get(j);
+            String txt = normText(cellText(c));
+            for (String opt : options) {
+                if (txt.equals(normText(opt))) {
+                    setCheckboxInCell(c, normText(opt).equals(sel));
+                }
+            }
+        }
+    }
+
+    /** 单格多段选项（设备资源使用情况）：每个选项一段，段内复选框按选项文本勾选 */
+    private void fillChoiceParas(XWPFTable table, String label, String selected, String[] options) {
+        XWPFTableRow row = findRowByLabel(table, label);
+        if (row == null) return;
+        int idx = labelIndex(row, label);
+        List<XWPFTableCell> cells = row.getTableCells();
+        if (idx < 0 || idx + 1 >= cells.size()) return;
+        String sel = normText(selected);
+        List<XWPFParagraph> paras = cells.get(idx + 1).getParagraphs();
+        int seq = 0;
+        for (XWPFParagraph p : paras) {
+            String pt = normText(p.getText());
+            int match = -1;
+            for (int k = 0; k < options.length; k++) {
+                String on = normText(options[k]);
+                if (!pt.isEmpty() && (pt.equals(on) || pt.startsWith(on) || on.startsWith(pt))) { match = k; break; }
+            }
+            if (match < 0 && seq < options.length && pt.isEmpty()) match = seq;
+            if (match >= 0 && !options[match].isEmpty()) {
+                setSymInParagraph(p, normText(options[match]).equals(sel));
+            }
+            seq++;
+        }
+    }
+
+    private void setCheckboxInCell(XWPFTableCell cell, boolean checked) {
+        for (XWPFParagraph p : cell.getParagraphs()) {
+            if (hasSym(p)) setSymInParagraph(p, checked);
+        }
+    }
+
+    private boolean hasSym(XWPFParagraph p) {
+        try {
+            org.apache.xmlbeans.XmlObject[] syms = p.getCTP().selectPath(
+                    "declare namespace w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' .//w:sym");
+            return syms != null && syms.length > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 修改段落内 Wingdings 2 复选框符号：F052=☑ 选中，F0A3=□ 未选中 */
+    private void setSymInParagraph(XWPFParagraph p, boolean checked) {
+        String ch = checked ? "F052" : "F0A3";
+        try {
+            org.apache.xmlbeans.XmlObject[] syms = p.getCTP().selectPath(
+                    "declare namespace w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' .//w:sym");
+            if (syms == null) return;
+            for (org.apache.xmlbeans.XmlObject sym : syms) {
+                org.apache.xmlbeans.XmlCursor cur = sym.newCursor();
+                try {
+                    if (cur.toFirstAttribute()) {
+                        do {
+                            if ("char".equals(cur.getName().getLocalPart())) {
+                                cur.setTextValue(ch);
+                                break;
+                            }
+                        } while (cur.toNextAttribute());
+                    }
+                } finally {
+                    cur.dispose();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("智能填报横向表导出：设置复选框失败: {}", e.getMessage());
         }
     }
 

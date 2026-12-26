@@ -1,6 +1,7 @@
 package com.wxut.agentplaza.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.entity.ChatMessage;
 import com.wxut.agentplaza.entity.ChatSession;
@@ -24,6 +25,8 @@ public class ChatHistoryController {
 
     private final ChatSessionMapper sessionMapper;
     private final ChatMessageMapper messageMapper;
+    /** 引用出处 JSON 序列化/反序列化（native-rag 历史回放需要还原 [n] 锚点与引用卡） */
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 取当前用户+指定智能体的全部对话（含消息），按更新时间倒序 */
     @GetMapping("/history")
@@ -50,6 +53,10 @@ public class ChatHistoryController {
                 Map<String, Object> mm = new HashMap<>();
                 mm.put("sender", msg.getSender());
                 mm.put("content", msg.getContent());
+                if (msg.getCitations() != null && !msg.getCitations().trim().isEmpty()) {
+                    try { mm.put("citations", objectMapper.readValue(msg.getCitations(), Object.class)); }
+                    catch (Exception ignore) { /* 坏数据忽略，不带引用 */ }
+                }
                 mm.put("createdAt", msg.getCreatedAt() == null ? "" : msg.getCreatedAt().toString());
                 msgList.add(mm);
             }
@@ -96,6 +103,11 @@ public class ChatHistoryController {
                 m.setSessionId(session.getId());
                 m.setSender(String.valueOf(msg.get("sender")));
                 m.setContent(String.valueOf(msg.get("content")));
+                Object cites = msg.get("citations");
+                if (cites instanceof List && !((List<?>) cites).isEmpty()) {
+                    try { m.setCitations(objectMapper.writeValueAsString(cites)); }
+                    catch (Exception ignore) { /* 序列化失败则丢弃引用 */ }
+                }
                 messageMapper.insert(m);
             }
         }

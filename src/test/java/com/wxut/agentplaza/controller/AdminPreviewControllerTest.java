@@ -5,8 +5,11 @@ import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.dto.AgentQueryDTO;
 import com.wxut.agentplaza.entity.SysUser;
 import com.wxut.agentplaza.mapper.SysCollegeMapper;
+import com.wxut.agentplaza.security.JwtTokenProvider;
 import com.wxut.agentplaza.service.AgentService;
 import com.wxut.agentplaza.service.PermissionService;
+import com.wxut.agentplaza.service.SysConfigService;
+import com.wxut.agentplaza.entity.SysConfig;
 import com.wxut.agentplaza.service.SysUserService;
 import com.wxut.agentplaza.vo.AgentVO;
 import org.junit.jupiter.api.Test;
@@ -37,10 +40,19 @@ class AdminPreviewControllerTest {
     @Mock SysUserService userService;
     @Mock PermissionService permissionService;
     @Mock AgentService agentService;
+    @Mock SysConfigService sysConfigService;
     @Mock SysCollegeMapper collegeMapper;
+    @Mock JwtTokenProvider jwtTokenProvider;
 
     private AdminPreviewController controller() {
-        return new AdminPreviewController(userService, permissionService, agentService, collegeMapper);
+        return new AdminPreviewController(userService, permissionService, agentService, sysConfigService, collegeMapper, jwtTokenProvider);
+    }
+
+    private SysConfig cfg(String v) {
+        SysConfig c = new SysConfig();
+        c.setConfigKey("plaza.hide_building");
+        c.setConfigValue(v);
+        return c;
     }
 
     private SysUser user(Long id, Integer pending, Integer collegeId) {
@@ -81,6 +93,25 @@ class AdminPreviewControllerTest {
 
         org.mockito.Mockito.verify(agentService).search(cap.capture());
         assertEquals(Long.valueOf(8L), cap.getValue().getCategoryId());
+        // 默认隐藏建设中（配置缺失）→ 不传 includeBuilding
+        assertNull(cap.getValue().getIncludeBuilding());
+    }
+
+    @Test
+    void hide_building_off_includes_building_cards() {
+        when(userService.getUserById(27L)).thenReturn(user(27L, 0, 3));
+        when(permissionService.isPending(27L)).thenReturn(false);
+        when(permissionService.perms(27L)).thenReturn(new HashSet<>(Arrays.asList("plaza.view")));
+        Map<String, Object> scope = new HashMap<>();
+        scope.put("scope", "all");
+        when(permissionService.scope(27L)).thenReturn(scope);
+        when(sysConfigService.getByKey("plaza.hide_building")).thenReturn(cfg("off"));
+        when(agentService.search(any(AgentQueryDTO.class))).thenReturn(page(new AgentVO()));
+
+        ArgumentCaptor<AgentQueryDTO> cap = ArgumentCaptor.forClass(AgentQueryDTO.class);
+        controller().preview(27L);
+
+        org.mockito.Mockito.verify(agentService).search(cap.capture());
         assertEquals(Integer.valueOf(1), cap.getValue().getIncludeBuilding());
     }
 

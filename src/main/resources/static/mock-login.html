@@ -3,72 +3,141 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>账号登录 · 测试</title>
+<title>账号登录 · UAT 权限测试</title>
 <!-- 源文件：wxut-agent-pg/public/mock-login.html（构建时复制到 dist/ → 部署到 static/v2/）；
      api 仓同内容副本 src/main/resources/static/mock-login.html，两处保持一致 -->
 <style>
-  :root { --ink:#1E2A38; --t2:#4A5A6E; --t3:#7A8A9E; --line:#E6ECF3; --blue:#1678FF; --bg:#F4F7FB; }
+  :root { --ink:#1E2A38; --t2:#4A5A6E; --t3:#7A8A9E; --line:#E6ECF3; --blue:#1678FF; --bg:#F4F7FB;
+          --leader:#1678FF; --user:#2D9A55; --admin:#7B4DFF; --warn:#B45309; }
   * { margin:0; padding:0; box-sizing:border-box; }
-  body { font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:28px 16px; }
-  .wrap { width:100%; max-width:920px; display:grid; grid-template-columns:400px 1fr; gap:24px; align-items:start; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:30px 28px; box-shadow:0 2px 12px rgba(30,42,56,.05); }
+  body { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; padding:28px 16px 40px; }
+  .wrap { width:100%; max-width:1180px; margin:0 auto; display:grid; grid-template-columns:380px minmax(0,1fr); gap:22px; align-items:start; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:26px 24px; box-shadow:0 2px 12px rgba(30,42,56,.05); }
+  .login { position:sticky; top:20px; }
   .logo-row { display:flex; align-items:center; gap:12px; margin-bottom:6px; }
   .logo-row img { width:44px; height:44px; object-fit:contain; }
   .t1 { font-size:19px; font-weight:700; }
   .t2 { font-size:12px; color:var(--t3); margin-top:2px; }
-  .sub { font-size:13px; color:var(--t3); margin:14px 0 20px; line-height:1.6; }
+  .sub { font-size:13px; color:var(--t3); margin:14px 0 18px; line-height:1.65; }
   .sub b { color:var(--t2); }
   label { display:block; font-size:12.5px; color:var(--t2); margin:14px 0 6px; }
-  input { width:100%; height:42px; border:1px solid var(--line); border-radius:10px; padding:0 14px; font-size:14px; outline:none; transition:border .15s; }
+  input { width:100%; height:42px; border:1px solid var(--line); border-radius:10px; padding:0 14px; font-size:14px; outline:none; transition:border .15s; background:#fff; }
   input:focus { border-color:var(--blue); }
   .btn { width:100%; height:44px; margin-top:20px; background:var(--blue); color:#fff; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
   .btn:active { opacity:.88; }
-  .msg { margin-top:12px; font-size:12.5px; min-height:18px; }
+  .msg { margin-top:12px; font-size:12.5px; min-height:18px; line-height:1.5; }
   .msg.err { color:#E5484D; }
   .msg.ok { color:#2DA44E; }
-  .accounts h3 { font-size:14px; margin-bottom:4px; }
-  .accounts .hint { font-size:11.5px; color:var(--t3); margin-bottom:12px; }
-  .tbl { width:100%; border-collapse:collapse; font-size:12.5px; }
-  .tbl th { text-align:left; color:var(--t3); font-weight:500; padding:7px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .tbl td { padding:7px 8px; border-bottom:1px solid #F2F6FA; }
-  .tbl tr:hover td { background:#F8FAFD; }
-  .mono { font-family:ui-monospace,Menlo,monospace; font-size:12px; }
-  .tag { display:inline-block; padding:1px 8px; border-radius:20px; font-size:11px; }
-  .tag.fdy { background:#E8F3FF; color:#1678FF; }
-  .tag.js { background:#F0F9EB; color:#4E9F50; }
-  .tag.stu { background:#FFF4E5; color:#B45309; }
-  .use { color:var(--blue); cursor:pointer; white-space:nowrap; }
-  .foot { margin-top:14px; font-size:11.5px; color:var(--t3); line-height:1.7; }
-  @media (max-width:860px) { .wrap { grid-template-columns:1fr; } }
+  .tip { margin-top:16px; padding:12px 14px; background:#F8FAFD; border:1px solid #EDF2F8; border-radius:10px; font-size:12px; color:var(--t2); line-height:1.75; }
+  .tip b { color:var(--ink); }
+  .doclink { display:inline-block; margin-top:12px; font-size:13px; color:var(--blue); font-weight:600; text-decoration:none; }
+  .doclink:hover { text-decoration:underline; }
+
+  .accounts h3 { font-size:16px; margin-bottom:4px; }
+  .accounts .hint { font-size:12px; color:var(--t3); margin-bottom:14px; line-height:1.6; }
+  .matrix { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:18px; }
+  .mx { border:1px solid var(--line); border-radius:12px; padding:11px 12px; background:#FBFCFE; }
+  .mx .h { font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px; margin-bottom:5px; }
+  .mx .h .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .mx p { font-size:11.5px; color:var(--t2); line-height:1.65; }
+  .mx.leader .dot { background:var(--leader); }
+  .mx.user .dot { background:var(--user); }
+  .mx.admin .dot { background:var(--admin); }
+
+  .grp { margin-top:18px; }
+  .grp-h { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  .grp-h .name { font-size:13.5px; font-weight:700; }
+  .grp-h .desc { font-size:11.5px; color:var(--t3); }
+  .acc { display:grid; grid-template-columns:minmax(190px,1.05fr) minmax(0,2.2fr) auto; gap:10px 14px; align-items:center; border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; background:#fff; transition:border-color .15s, box-shadow .15s; }
+  .acc:hover { border-color:#BCD6FF; box-shadow:0 3px 12px rgba(22,120,255,.08); }
+  .acc-l { min-width:0; }
+  .acc-name { font-size:13.5px; font-weight:700; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .acc-id { font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--t2); margin-top:2px; }
+  .acc-org { font-size:11.5px; color:var(--t3); margin-top:2px; line-height:1.5; }
+  .acc-r { min-width:0; font-size:11.8px; color:var(--t2); line-height:1.6; }
+  .acc-r .line { display:flex; gap:6px; }
+  .acc-r .k { flex:0 0 48px; color:var(--t3); }
+  .acc-r .scope { color:var(--ink); font-weight:600; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:20px; font-size:10.5px; font-weight:600; white-space:nowrap; }
+  .tag.leader { background:#E8F3FF; color:var(--leader); }
+  .tag.user { background:#EAF7EE; color:var(--user); }
+  .tag.admin { background:#F1ECFF; color:var(--admin); }
+  .tag.off { background:#F3F5F8; color:var(--t3); }
+  .use { color:var(--blue); cursor:pointer; white-space:nowrap; font-size:12.5px; font-weight:600; padding:7px 12px; border:1px solid #CFE2FF; border-radius:8px; background:#F5F9FF; user-select:none; }
+  .use:hover { background:#EAF3FF; }
+  .use.disabled { color:var(--t3); cursor:default; background:#F5F7FA; border-color:var(--line); font-weight:500; }
+  .foot { margin-top:16px; padding-top:12px; border-top:1px dashed var(--line); font-size:11.5px; color:var(--t3); line-height:1.8; }
+  .foot b { color:var(--t2); }
+  @media (max-width:980px) {
+    .wrap { grid-template-columns:1fr; }
+    .login { position:static; }
+    .matrix { grid-template-columns:1fr; }
+    .acc { grid-template-columns:1fr; gap:8px; }
+    .acc .use { justify-self:start; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="card">
+  <div class="card login">
     <div class="logo-row">
       <img src="/agent-plaza/v2/v2-logo.png" alt="无锡职业技术大学校徽" />
-      <div><div class="t1">锡职大AI中台</div><div class="t2">WXUT AI Center · 测试登录</div></div>
+      <div><div class="t1">锡职大AI中台</div><div class="t2">WXUT AI Center · UAT 权限测试</div></div>
     </div>
-    <p class="sub">本页为<b>账号密码登录入口</b>（不走 CAS 统一身份认证）。登录后 token 与 CAS 登录完全同源，权限强制点一致生效。</p>
+    <p class="sub">本页为<b>账号密码登录入口</b>（不走 CAS 统一身份认证），用于上线前权限验收。登录后 token 与 CAS 登录完全同源，权限强制点一致生效。</p>
     <form id="f" onsubmit="return doLogin(event)">
-      <label>工号 / 学号</label>
-      <input id="u" placeholder="教师工号 或 学生学号" autocomplete="username" required />
+      <label>工号</label>
+      <input id="u" placeholder="教师工号" autocomplete="username" required />
       <label>密码</label>
       <input id="p" type="password" placeholder="请输入密码" autocomplete="current-password" required />
       <button class="btn" type="submit">登 录</button>
       <div class="msg" id="m"></div>
     </form>
+    <div class="tip">
+      <b>使用方式：</b>在右侧名单点「填入 →」，自动填写工号与初始密码，直接点「登录」即可。<br />
+      <b>切换账号：</b>登录后从右上角头像菜单「退出登录」，再回到本页选下一个账号。<br />
+      建议使用 Chrome / Edge 最新版，窗口宽度 ≥ 1280。
+    </div>
+    <a class="doclink" href="/v2/uat-permission.html" target="_blank" rel="noopener">查看《UAT 权限测试说明》→</a>
   </div>
+
   <div class="card accounts">
-    <h3>测试账号清单（真实数据）</h3>
-    <div class="hint">点击「填入」自动填入工号+密码 · 直接点「登录」即可</div>
-    <table class="tbl">
-      <thead><tr><th>学院</th><th>工号 / 学号</th><th>姓名</th><th>身份</th><th></th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
+    <h3>UAT 权限测试账号清单</h3>
+    <div class="hint">名单来源：用户初始化（2026-12-19）· 权限口径按线上当前配置核对（2026-12-25）。点击「填入」自动填入工号 + 对应初始密码。</div>
+
+    <div class="matrix">
+      <div class="mx leader">
+        <div class="h"><span class="dot"></span>校领导（leader · 全校 · 16 项）</div>
+        <p>顶部可见：首页 / AI 数据洞察 / AI 教师工作台 / 智能体开发平台 / 模型服务 / 知识库中心 / AI 数据工场。<br />洞察开放资助、安全、学业、心理（就业暂未开放），含名单导出；全校锡锡；<b>无管理后台</b>。</p>
+      </div>
+      <div class="mx user">
+        <div class="h"><span class="dot"></span>普通教师（user · 本院 · 5 项）</div>
+        <p>顶部可见：首页 / AI 教师工作台 / 模型服务 / 知识库中心。<br />可用智能填报、行业动态、本院锡锡；<b>无洞察、无开发平台、无 AI 数据工场、无我的智能体、无后台</b>。</p>
+      </div>
+      <div class="mx admin">
+        <div class="h"><span class="dot"></span>管理员（admin · 全校 · 全权）</div>
+        <p>前台全部功能 + 管理后台全部菜单。管理员账号由项目组验证，本页<b>不提供管理员密码</b>。</p>
+      </div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-h"><span class="name">一、校领导账号（6 人）</span><span class="desc">预期：全校数据 · 洞察各工作台 · 全校锡锡 · 无管理后台</span></div>
+      <div id="rows-leader"></div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-h"><span class="name">二、普通教师账号（6 人）</span><span class="desc">预期：本院数据 · 基础功能 · 无洞察 / 无开发平台 / 无 AI 数据工场 / 无后台</span></div>
+      <div id="rows-user"></div>
+    </div>
+
+    <div class="grp">
+      <div class="grp-h"><span class="name">三、管理员账号（2 个，仅作对照）</span><span class="desc">管理员权限用于验证后台全部菜单，由项目组使用原密码登录</span></div>
+      <div id="rows-admin"></div>
+    </div>
+
     <div class="foot">
-      学生账号用于验证「智慧就业助手」（登录后自动带出学籍画像并推荐岗位）<br />
-      验证要点：①学生 → 广场「智慧就业智能体」对话出意向卡 + 岗位卡　②本院学院锡锡可对话，他院卡片点进会被拒　③辅导员账号可见「AI 数据洞察」且数据锁定本院 🔒
+      <b>提示：</b>初始密码逐账号不同，仅在本页脚本内用于「一键填入」，测试期结束后会统一更换；如登录失败请确认未手动改动密码框。<br />
+      <b>测试重点：</b>① 顶部导航与页脚入口是否符合角色预期　② 直接改地址访问无权限页面是否被拦回　③ 不同学院账号能看到的院属智能体是否隔离　④ 洞察工作台数据范围与名单导出。
     </div>
   </div>
 </div>
@@ -77,39 +146,196 @@ var API = '/agent-plaza/api/v1';
 // 登录成功后回跳前台：按当前入口推导（域名 /v2/ 或 IP 入口 /agent-plaza/v2/）
 var HOME = location.pathname.indexOf('/agent-plaza/') === 0 ? '/agent-plaza/v2/' : '/v2/';
 var ACCOUNTS = [
-  ['机械工程学院', '1112232115', '刘振煜', 'stu'],
-  ['机械工程学院', '2023091330', '袁苑', 'fdy'],
-  ['控制工程学院', '2005080575', '石磊', 'js'],
-  ['物联网工程学院', '2022091241', '谢文芮', 'fdy'],
-  ['汽车与交通工程学院', '2002010367', '宋震', 'js'],
-  ['财经学院', '2013070832', '戴璐', 'fdy'],
-  ['管理学院', '2021111089', '史先让', 'fdy'],
-  ['文旅学院', '2009070712', '朱雪', 'js'],
-  ['设计艺术学院', '2024097047', '孙嘉澍', 'fdy'],
-  ['集成电路学院', '2023051317', '万世松', 'js'],
-  ['国际教育学院', '2022111287', '宋星颖', 'fdy'],
-  ['开源创新创业学院', '2022101271', '耿灿欣', 'fdy'],
+  {
+    "grp": "leader",
+    "name": "周桂瑾",
+    "u": "1994070250",
+    "org": "党委副书记、校长",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@iDVXfNA4",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "leader",
+    "name": "龚方红",
+    "u": "2013070828",
+    "org": "党委书记",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@GCKkksy2",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "leader",
+    "name": "储开峰",
+    "u": "1995070103",
+    "org": "副校长",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@mq3WLv3W",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "leader",
+    "name": "奚茂龙",
+    "u": "2000070008",
+    "org": "副校长",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@fLoTPJ9q",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "leader",
+    "name": "李衔",
+    "u": "2022081829",
+    "org": "纪委书记",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@5X2HT3e9",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "leader",
+    "name": "杨雪琴",
+    "u": "1991070276",
+    "org": "党委副书记",
+    "role": "校领导",
+    "roleCls": "leader",
+    "scope": "全校",
+    "pwd": "Wxit@am93tfRQ",
+    "test": "可见「AI 数据洞察」并进入各工作台查看全校数据；可打开智能体开发平台、AI 数据工场；页脚无「管理后台」入口，直访 #/admin/dashboard 进不去"
+  },
+  {
+    "grp": "user",
+    "name": "彭亿明",
+    "u": "1986010078",
+    "org": "机械工程学院",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "本院 · 机械工程学院",
+    "pwd": "Wxit@Zq8CXT7M",
+    "test": "本院锡锡可对话，其他学院锡锡不可见；直访 #/insight、#/dev、#/dataset 均被拦回；与财经/管理学院账号对照隔离效果"
+  },
+  {
+    "grp": "user",
+    "name": "崔凤娟",
+    "u": "1999080285",
+    "org": "财经学院",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "本院 · 财经学院",
+    "pwd": "Wxit@mqQ5UAF7",
+    "test": "同上；与机械工程学院账号对照，验证不同学院账号互不可见对方院属智能体"
+  },
+  {
+    "grp": "user",
+    "name": "赵后起",
+    "u": "1990070274",
+    "org": "管理学院",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "本院 · 管理学院",
+    "pwd": "Wxit@wNprp8pP",
+    "test": "原误归「非学院机构」，已按人事部门改回管理学院；验证本院智能体可见、数据范围正常"
+  },
+  {
+    "grp": "user",
+    "name": "赵欣欣",
+    "u": "2016070929",
+    "org": "文旅学院",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "本院 · 文旅学院",
+    "pwd": "Wxit@JK8dojiR",
+    "test": "辅导员；当前洞察仅对校领导开放，不再自动授予 auto_fdy，按普通教师口径验证（无洞察入口）"
+  },
+  {
+    "grp": "user",
+    "name": "华坚",
+    "u": "1982020005",
+    "org": "非学院机构 · 99",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "非学院机构（不含学院数据）",
+    "pwd": "Wxit@Y8SCdoug",
+    "test": "非学院机构账号：普通教师基础功能正常；无洞察入口/无后台；如直调洞察接口应返回 403"
+  },
+  {
+    "grp": "user",
+    "name": "李迎",
+    "u": "2012060783",
+    "org": "非学院机构 · 99",
+    "role": "普通教师",
+    "roleCls": "user",
+    "scope": "非学院机构（不含学院数据）",
+    "pwd": "Wxit@kYFNJHE7",
+    "test": "信息中心账号，当前仍为普通教师：按普通用户对照验证，无洞察、无开发平台、无后台"
+  },
+  {
+    "grp": "admin",
+    "name": "admin",
+    "u": "admin",
+    "org": "管理员",
+    "role": "管理员",
+    "roleCls": "admin",
+    "scope": "全校",
+    "test": "管理员全权：前台全部功能 + 管理后台全部菜单；使用原管理员密码"
+  },
+  {
+    "grp": "admin",
+    "name": "18351589157",
+    "u": "18351589157",
+    "org": "—",
+    "role": "管理员",
+    "roleCls": "admin",
+    "scope": "全校",
+    "test": "管理员全权：前台全部功能 + 管理后台全部菜单；本次新提管理员；由项目组验证，页面不提供密码"
+  }
 ];
-var TAG = { stu: ['stu', '学生'], fdy: ['fdy', '辅导员'], js: ['js', '任课教师'] };
-var PWD = 'Wxit@rbac2026'; // 测试账号统一密码
-var tb = document.getElementById('rows');
-ACCOUNTS.forEach(function (a) {
-  var t = TAG[a[3]] || ['js', '教师'];
-  var tr = document.createElement('tr');
-  tr.innerHTML = '<td>' + a[0] + '</td><td class="mono">' + a[1] + '</td><td>' + a[2] +
-    '</td><td><span class="tag ' + t[0] + '">' + t[1] + '</span></td>' +
-    '<td class="use" data-u="' + a[1] + '">填入</td>';
-  tb.appendChild(tr);
-});
-tb.addEventListener('click', function (e) {
-  var u = e.target.getAttribute && e.target.getAttribute('data-u');
-  if (!u) return;
-  document.getElementById('u').value = u;
-  document.getElementById('p').value = PWD;
-  document.getElementById('p').focus();
-  document.getElementById('m').className = 'msg ok';
-  document.getElementById('m').textContent = '已填入 ' + u + '，密码已自动填好，直接点登录即可';
-});
+(function () {
+  var groups = { leader: 'rows-leader', user: 'rows-user', admin: 'rows-admin' };
+  ACCOUNTS.forEach(function (a) {
+    var host = document.getElementById(groups[a.grp]);
+    if (!host) return;
+    var el = document.createElement('div');
+    el.className = 'acc';
+    var btn = a.pwd
+      ? '<span class="use" data-u="' + a.u + '">填入 →</span>'
+      : '<span class="use disabled" data-u="">需管理员密码</span>';
+    el.innerHTML =
+      '<div class="acc-l">' +
+        '<div class="acc-name">' + a.name + ' <span class="tag ' + a.roleCls + '">' + a.role + '</span></div>' +
+        '<div class="acc-id">' + a.u + '</div>' +
+        '<div class="acc-org">' + a.org + '</div>' +
+      '</div>' +
+      '<div class="acc-r">' +
+        '<div class="line"><span class="k">数据范围</span><span class="scope">' + a.scope + '</span></div>' +
+        '<div class="line"><span class="k">测试要点</span><span>' + a.test + '</span></div>' +
+      '</div>' + btn;
+    host.appendChild(el);
+  });
+  document.querySelectorAll('.use[data-u]').forEach(function (node) {
+    node.addEventListener('click', function () {
+      var u = node.getAttribute('data-u');
+      if (!u) return;
+      var a = ACCOUNTS.filter(function (x) { return x.u === u; })[0];
+      if (!a || !a.pwd) return;
+      document.getElementById('u').value = a.u;
+      document.getElementById('p').value = a.pwd;
+      document.getElementById('p').focus();
+      var m = document.getElementById('m');
+      m.className = 'msg ok';
+      m.textContent = '已填入 ' + a.name + '（' + a.u + '，' + a.role + '），密码已自动填好，直接点登录即可';
+    });
+  });
+})();
 function doLogin(ev) {
   ev.preventDefault();
   var m = document.getElementById('m');

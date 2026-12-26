@@ -15,18 +15,35 @@ public final class FormFieldCatalog {
 
     private FormFieldCatalog() {}
 
-    /** 字段定义：g=分组 label=展示名 src=db/ai/need key=数仓取值键 */
+    /** 字段定义：g=分组 label=展示名 src=db/ai/need key=数仓取值键；可选 input/options/editable/req/wide/role 供前台配置驱动渲染 */
     public static class Def {
         public final String g, label, src, key, basis, hint;
         public final double conf;
+        public final String input, role;
+        public final List<String> options;
+        public final boolean editable, req, wide;
         public Def(String g, String label, String src, String key, double conf, String basis, String hint) {
+            this(g, label, src, key, conf, basis, hint, "", null, false, false, false, "");
+        }
+        public Def(String g, String label, String src, String key, double conf, String basis, String hint,
+                   String input, List<String> options, boolean editable, boolean req, boolean wide, String role) {
             this.g = g; this.label = label; this.src = src; this.key = key;
             this.conf = conf; this.basis = basis; this.hint = hint;
+            this.input = input == null ? "" : input;
+            this.options = options;
+            this.editable = editable; this.req = req; this.wide = wide;
+            this.role = role == null ? "" : role;
         }
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("g", g); m.put("label", label); m.put("src", src); m.put("key", key);
             m.put("conf", conf); m.put("basis", basis); m.put("hint", hint == null ? "" : hint);
+            if (!input.isEmpty()) m.put("input", input);
+            if (options != null && !options.isEmpty()) m.put("options", options);
+            if (editable) m.put("editable", true);
+            if (req) m.put("req", true);
+            if (wide) m.put("wide", true);
+            if (!role.isEmpty()) m.put("role", role);
             return m;
         }
     }
@@ -40,7 +57,10 @@ public final class FormFieldCatalog {
     private static final String JF = "科研系统 · 经费到账表（数仓）· 按项目关联汇总";
     private static final String PJ = "教学评价表（数仓）· 近三年平均";
     private static final String KH = "年度考核表（数仓）· 按年度取最近记录";
-    private static final String MZ = "教职工主表（数仓）· 民族代码 01，字典待校准";
+    private static final String MZ = "教职工主表（数仓）· 民族代码（GB/T 3304）";
+    private static final String ZZ = "教职工主表（数仓）· 政治面貌代码（GB/T 4762）";
+    private static final String HY = "教职工主表（数仓）· 婚姻状况代码（GB/T 2261.2）";
+    private static final String JK = "教职工主表（数仓）· 健康状况代码";
 
     private static Def F(String g, String label, String src, String key, double conf, String basis, String hint) {
         return new Def(g, label, src, key, conf, basis, hint);
@@ -52,13 +72,14 @@ public final class FormFieldCatalog {
             F("g1", "性别", "db", "gender", .99, JZG, null),
             F("g1", "出生年月", "db", "birth", .95, JZG, null),
             F("g1", "民族", "db", "mz", .62, MZ, null),
-            F("g1", "籍贯", "need", "", 0, null, "数仓未采集，请手动填写"),
-            F("g1", "政治面貌", "need", "", 0, null, "数仓未采集，请手动填写"),
+            F("g1", "籍贯", "need", "", 0, null, "数仓仅有行政区划代码且不全，请手动填写"),
+            F("g1", "政治面貌", "db", "zz", .95, ZZ, null),
             F("g1", "现任职称", "db", "zc", .9, JZG, null),
+            F("g1", "所在学院", "db", "college", .9, "教职工主表（数仓）· 部门归属", null),
+            F("g1", "联系电话", "db", "phone", .95, JZG, null),
+            F("g1", "电子邮箱", "db", "email", .95, JZG, null),
             F("g1", "参加工作时间", "db", "since", .95, JZG, null),
-            F("g1", "现任职务", "need", "cur", 0, null, "数仓未采集，请手动填写"),
-            F("g1", "联系电话", "need", "", 0, null, "隐私字段不返回数仓，请手动填写"),
-            F("g1", "电子邮箱", "need", "", 0, null, "隐私字段不返回数仓，请手动填写"));
+            F("g1", "现任职务", "need", "", 0, null, "数仓仅收录党政管理干部职务，未收录请手动填写"));
 
     private static final List<Def> G2 = Arrays.asList(
             F("g2", "最高学历", "db", "xl", .96, XL, null),
@@ -86,14 +107,14 @@ public final class FormFieldCatalog {
             F("g4", "近三年督导评价均分", "db", "pjD", .96, PJ, null),
             F("g4", "近三年同行评价均分", "db", "pjT", .96, PJ, null),
             F("g4", "年均教学工作量（学时）", "need", "", 0, null, "课表系统数据接入中，请手动填写"),
-            F("g4", "主持教改项目数", "db", "jg", .9, "教研系统（数仓）· 主持人工号口径", null),
+            F("g4", "主持教改项目数", "need", "", 0, null, "教研系统未接入数仓，请手动填写"),
             F("g4", "教学效果综述", "ai", "res2", .88, "大模型基于三类评价数据起草", null));
 
     private static final List<Def> G5 = Arrays.asList(
+            F("g5", "年度考核（2025）", "db", "kh2025", .9, KH, null),
             F("g5", "年度考核（2024）", "db", "kh2024", .9, KH, null),
             F("g5", "年度考核（2023）", "db", "kh2023", .9, KH, null),
-            F("g5", "年度考核（2022）", "db", "kh2022", .9, KH, null),
-            F("g5", "荣誉称号", "need", "", 0, null, "荣誉库接入中，请手动填写获奖名称与年度"));
+            F("g5", "荣誉称号", "need", "", 0, null, "数仓未采集，请手动填写获奖名称与年度"));
 
     private static final List<Def> G6 = Arrays.asList(
             F("g6", "个人述职概要", "ai", "narr1", .86, "大模型基于数仓事实起草 · 请核对后修改", null),
@@ -105,7 +126,7 @@ public final class FormFieldCatalog {
             F("g1", "性别", "db", "gender", .99, JZG, null),
             F("g1", "出生年月", "db", "birth", .95, JZG, null),
             F("g1", "民族", "db", "mz", .62, MZ, null),
-            F("g1", "政治面貌", "need", "", 0, null, "数仓未采集，请手动填写"),
+            F("g1", "政治面貌", "db", "zz", .95, ZZ, null),
             F("g1", "文化程度", "db", "xl", .96, XL, null),
             F("g1", "岗位类别", "need", "", 0, null, "通常为“专业技术”，请手动确认"),
             F("g1", "岗位等级", "need", "", 0, null, "数仓未采集，请手动填写"),
@@ -124,6 +145,34 @@ public final class FormFieldCatalog {
     private static final List<Def> KH_SUMMARY = Arrays.asList(
             F("g6", "本 人 总 结", "ai", "summary1", .86,
                     "AI 结合数仓事实与您的素材，按“德、能、勤、绩、廉”框架起草（篇幅随事实多少自然伸缩，因人而异）· 请逐句核对", null));
+
+    private static final String HX_DEV_OPT_1 = "使用学校重大设备或教学资源（指使用单台价值二十万元及以上的设备、设施）";
+    private static final String HX_DEV_OPT_2 = "使用学校普通实验实训设备或教学资源";
+    private static final String HX_DEV_OPT_3 = "其他";
+
+    /** 横向项目立项申请表专用组 hx1：项目与负责人信息（数仓带出负责人 / 联系方式 / 所在部门，可修改） */
+    private static final List<Def> HXGL_INFO = Arrays.asList(
+            new Def("hx1", "项目名称", "need", "", 0, null, "必填。填写横向项目合同名称", "", null, false, true, false, ""),
+            new Def("hx1", "合作单位", "need", "", 0, null, "必填。填写合作企业 / 单位全称", "", null, false, true, false, ""),
+            new Def("hx1", "合同金额（万元）", "need", "", 0, null, "必填。填写合同金额（万元）", "number", null, false, true, false, ""),
+            new Def("hx1", "项目负责人", "db", "name", .99, JZG, "数仓自动带出，可修改", "", null, true, false, false, ""),
+            new Def("hx1", "联系方式", "db", "phone", .95, JZG, "数仓自动带出，可修改", "", null, true, false, false, ""),
+            new Def("hx1", "所在部门", "db", "college", .9, "教职工主表（数仓）· 部门归属", "数仓自动带出，可修改", "", null, true, false, false, ""),
+            new Def("hx1", "合同类别", "need", "", 0, null, "必选。单选", "select",
+                    Arrays.asList("技术开发", "技术服务", "技术咨询", "技术转让", "技术许可"), false, true, false, ""),
+            new Def("hx1", "项目起止时间", "need", "", 0, null, "必填。选择项目开始与结束日期", "daterange", null, false, true, false, ""),
+            new Def("hx1", "设备资源使用情况", "need", "", 0, null, "必选。单选", "radio",
+                    Arrays.asList(HX_DEV_OPT_1, HX_DEV_OPT_2, HX_DEV_OPT_3), false, true, false, "")
+    );
+
+    /** 横向项目立项申请表专用组 hx2：承诺与审批（线下签署，系统不生成、不代填） */
+    private static final List<Def> HXGL_REVIEW = Arrays.asList(
+            new Def("hx2", "项目负责人承诺（签字）", "need", "", 0, null, "本人承诺与签字区，线下签署，系统不代填", "", null, false, false, true, "review"),
+            new Def("hx2", "所在部门意见", "need", "", 0, null, "由所在部门负责人填写并签章，系统不生成、不代填", "", null, false, false, true, "review"),
+            new Def("hx2", "科技产业处意见", "need", "", 0, null, "由科技产业处负责人填写并签章，系统不生成、不代填", "", null, false, false, true, "review"),
+            new Def("hx2", "分管校领导审批（50万元以上）", "need", "", 0, null, "50万元以上项目由分管校领导审批签字，系统不生成、不代填", "", null, false, false, true, "review"),
+            new Def("hx2", "校长审批（100万元以上）", "need", "", 0, null, "100万元以上项目由校长审批签字，系统不生成、不代填", "", null, false, false, true, "review")
+    );
 
     /** 全量目录（职称评审业绩表 = 41 项） */
     public static List<Def> full() {
@@ -151,41 +200,33 @@ public final class FormFieldCatalog {
         List<Map<String, Object>> out = defs(group);
         for (Object[] e : extra) {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("g", g); m.put("label", (String) e[0]); m.put("src", "need"); m.put("key", "");
-            m.put("conf", 0.0); m.put("basis", ""); m.put("hint", (String) e[1]);
+            m.put("g", g); m.put("label", (String) e[0]);
+            if (e.length >= 6) { // {label, src, key, conf, basis, hint}
+                m.put("src", e[1]); m.put("key", e[2]); m.put("conf", e[3]);
+                m.put("basis", e[4]); m.put("hint", e[5] == null ? "" : e[5]);
+            } else {
+                m.put("src", "need"); m.put("key", "");
+                m.put("conf", 0.0); m.put("basis", ""); m.put("hint", (String) e[1]);
+            }
             out.add(m);
         }
         return out;
     }
 
-    /** 预置模板定义（与原型口径一致） */
+    /** 横向项目立项申请表字段：9 项目/负责人信息（含数仓直填 3 项）+ 5 承诺/审批（线下签署） */
+    public static List<Map<String, Object>> hxxmlxFields() {
+        return defs(HXGL_INFO, HXGL_REVIEW);
+    }
+
+    /** 预置模板定义：两套实模板（均可导出 Word）；不再内置无文件的占位模板 */
     public static List<Object[]> presets() {
         List<Object[]> out = new ArrayList<>();
-        // 1) 职称评审业绩表 = 全量 41 项
-        out.add(new Object[]{"职称评审业绩表", "副教授 / 教授申报 · 41 项字段",
-                "覆盖基本信息、学历学位、科研业绩、教学评价与个人陈述，适配校人事处评审表版式。", defs(G1, G2, G3, G4, G5, G6)});
-        // 2) 教师基本信息采集表 = G1(12)+G2(5)+11 项补充 = 28
-        out.add(new Object[]{"教师基本信息采集表", "年度信息核对 · 28 项字段",
-                "人事处年度信息核对口径，含联系方式、家庭等需人工确认项。",
-                defsExtra(concat(G1, G2), "g1", new Object[][]{
-                        {"婚姻状况", "数仓未采集，请手动填写"}, {"配偶姓名", "数仓未采集，请手动填写"},
-                        {"配偶工作单位", "数仓未采集，请手动填写"}, {"家庭住址", "数仓未采集，请手动填写"},
-                        {"紧急联系人", "数仓未采集，请手动填写"}, {"办公地点", "数仓未采集，请手动填写"},
-                        {"外语水平", "数仓未采集，请手动填写"}, {"计算机水平", "数仓未采集，请手动填写"},
-                        {"健康状况", "数仓未采集，请手动填写"}, {"兴趣特长", "数仓未采集，请手动填写"},
-                        {"电子照片", "上传后随导出文件一并生成"}})});
-        // 3) 年度考核登记表 = 省级实模板版（9 基本信息 + 6 素材 + 1 本人总结 = 16 项）
-        //    第 5/6/7 位为文件信息：fileType / fileName / filePath（classpath: 表示 war 内预置资源）
         out.add(new Object[]{"年度考核登记表", "江苏省事业单位工作人员年度考核 · 实模板可导出 Word",
                 "基本信息数仓带出，本人总结结合数仓事实与本人素材 AI 起草、因人而异，导出原版式 Word，意见区留白线下签署。",
                 khglFields(), "docx", "khgl-blank.docx", "classpath:form-templates/khgl-blank.docx"});
-        // 4) 科研业绩统计表 = G2(5)+G3(12)+评教(1)+考核(3)+述职(1)+4 项补充 = 26
-        out.add(new Object[]{"科研业绩统计表", "学院科研秘书汇总 · 26 项字段",
-                "按论文、专利、项目、经费四大类汇总，支持批量生成。",
-                defsExtra(concat(G2, concat(G3, Arrays.asList(G4.get(0)),
-                        Arrays.asList(G5.get(0), G5.get(1), G5.get(2)), G6.subList(0, 1))), "g3", new Object[][]{
-                        {"科研平台参与情况", "请手动填写"}, {"团队建设情况", "请手动填写"},
-                        {"科研获奖", "荣誉库接入中，请手动填写"}, {"学术兼职", "请手动填写"}})});
+        out.add(new Object[]{"横向项目立项申请表", "横向科研项目立项 · 实模板可导出 Word",
+                "数仓自动带出项目负责人 / 联系方式 / 所在部门，填写项目与合作信息、选择合同类别与设备资源，导出原版式 Word，承诺与审批意见区留白线下签署。",
+                hxxmlxFields(), "docx", "hxxmlx-blank.docx", "classpath:form-templates/hxxmlx-blank.docx"});
         return out;
     }
 
@@ -202,6 +243,111 @@ public final class FormFieldCatalog {
         GROUPS.put("g1", "基本信息"); GROUPS.put("g2", "学历学位"); GROUPS.put("g3", "科研业绩");
         GROUPS.put("g4", "教学评价"); GROUPS.put("g5", "考核与荣誉"); GROUPS.put("g6", "个人陈述");
         GROUPS.put("gm", "总结素材");
+        GROUPS.put("hx1", "项目与负责人信息"); GROUPS.put("hx2", "承诺与审批");
+    }
+
+    /** 自定义模板常见同义标签 → 规范字段 key（仅精确匹配，避免"所在学院意见"误命中"所在学院"） */
+    private static final Map<String, String> LABEL_ALIAS = new LinkedHashMap<>();
+    static {
+        LABEL_ALIAS.put("姓名", "name");
+        LABEL_ALIAS.put("工号", "zgh");
+        LABEL_ALIAS.put("职工号", "zgh");
+        LABEL_ALIAS.put("性别", "gender");
+        LABEL_ALIAS.put("出生年月", "birth");
+        LABEL_ALIAS.put("出生日期", "birth");
+        LABEL_ALIAS.put("民族", "mz");
+        LABEL_ALIAS.put("政治面貌", "zz");
+        LABEL_ALIAS.put("现任职称", "zc");
+        LABEL_ALIAS.put("职称", "zc");
+        LABEL_ALIAS.put("专业技术职务", "zc");
+        LABEL_ALIAS.put("所在学院", "college");
+        LABEL_ALIAS.put("所属学院", "college");
+        LABEL_ALIAS.put("学院", "college");
+        LABEL_ALIAS.put("所在部门", "college");
+        LABEL_ALIAS.put("部门", "college");
+        LABEL_ALIAS.put("所在单位", "college");
+        LABEL_ALIAS.put("联系电话", "phone");
+        LABEL_ALIAS.put("手机号", "phone");
+        LABEL_ALIAS.put("手机号码", "phone");
+        LABEL_ALIAS.put("手机", "phone");
+        LABEL_ALIAS.put("电话", "phone");
+        LABEL_ALIAS.put("联系方式", "phone");
+        LABEL_ALIAS.put("移动电话", "phone");
+        LABEL_ALIAS.put("电子邮箱", "email");
+        LABEL_ALIAS.put("邮箱", "email");
+        LABEL_ALIAS.put("电子邮件", "email");
+        LABEL_ALIAS.put("E-mail", "email");
+        LABEL_ALIAS.put("email", "email");
+        LABEL_ALIAS.put("参加工作时间", "since");
+        LABEL_ALIAS.put("入职时间", "since");
+    }
+
+    /** 按标签精确匹配规范字段定义（别名归一化；未命中返回 null） */
+    public static Def resolveByAlias(String label) {
+        if (label == null) return null;
+        String t = label.replaceAll("\\s+", "").replaceFirst("^[一二三四五六七八九十]+[、.．]", "")
+                .replaceAll("[（(][^（）()]*[）)]$", "").trim();
+        String key = LABEL_ALIAS.get(t);
+        if (key == null) return null;
+        return defByKey(key);
+    }
+
+    /** 按规范 key 取字段定义（首个命中） */
+    public static Def defByKey(String key) {
+        if (key == null || key.isEmpty()) return null;
+        for (Def d : full()) {
+            if (key.equals(d.key)) return d;
+        }
+        return null;
+    }
+
+    /** 是否有"规范 key 映射"的别名标签（供字段映射启发式使用） */
+    public static boolean isAliasLabel(String label) {
+        return resolveByAlias(label) != null;
+    }
+
+    /** 意见 / 审核 / 签章类栏位：由相关单位或负责人填写，不参与 AI 起草 */
+    public static boolean isReviewLabel(String label) {
+        if (label == null) return false;
+        String t = label.replaceAll("\\s+", "");
+        return t.matches(".*(意见|审核|审批|评语|鉴定|签字|签名|盖章|评价).*");
+    }
+
+    /** 自定义模板中适合 AI 起草 / 润色的叙述性栏位（根据 OCR 识别出的标签语义判断，不写死模板字段） */
+    public static boolean isAiDraftableLabel(String label) {
+        if (label == null) return false;
+        String t = label.replaceAll("\\s+", "").replaceFirst("^[一二三四五六七八九十]+[、.．]", "")
+                .replaceAll("[（(][^（）()]*[）)]$", "").trim();
+        if (t.isEmpty() || resolveByAlias(t) != null) return false;
+        if (isReviewLabel(t)) return false;
+        // 单位名称 / 联系人 / 时间 / 数量等事实型栏位不交给 AI 编造
+        if (t.matches(".*(单位名称|企业名称|公司名称|联系人|电话|手机|邮箱|日期|时间|天数|学时|编号|身份证|金额|经费|姓名|工号|岗位|职务)(（.*）)?$")) return false;
+        return t.matches(".*(内容|目标|成果|计划|规划|总结|述职|理由|说明|简介|综述|概述|建议|思路|举措|措施|设想).*");
+    }
+
+    /** 自定义模板 AI 栏位的生成要求（按栏目语义给出，而非套用考核表/申报书口吻） */
+    public static String customNarrativeBrief(String label) {
+        String t = label == null ? "" : label.replaceAll("\\s+", "");
+        if (t.matches(".*(实践内容|工作内容|实践任务|内容与目标|实践目标).*")) {
+            return "围绕该教师参加实践（如企业实践、挂职锻炼等）的实践内容与目标撰写正文，150-250字："
+                    + "结合其所在学院、职称等真实信息，写清实践岗位职责、拟解决的实际问题、技术应用与教学转化目标；"
+                    + "表单已填写的企业、岗位、时间等信息必须与之保持一致；禁止编造具体项目名、荣誉或数字，不要写空泛套话。";
+        }
+        if (t.matches(".*(预期成果|预期目标|预期成效|成果).*")) {
+            return "围绕该教师本次实践的预期成果撰写正文，120-200字："
+                    + "从专业建设、课程与教学、技术技能提升、校企合作等角度结合其岗位与学院实际展开；"
+                    + "禁止编造具体奖项、论文、项目名称或数字，表述具体可检验，不要写空泛套话。";
+        }
+        if (t.matches(".*(总结|述职).*")) {
+            return "围绕该栏目撰写个人总结/述职正文，150-250字：内容必须贴合该教师本人岗位与表单已填写信息，有事实的部分具体写、无事实的部分简略带过；禁止编造数字、荣誉或经历。";
+        }
+        if (t.matches(".*(理由|申请原因).*")) {
+            return "围绕该栏目撰写申请/申报理由，120-200字：结合该教师岗位、专业方向与表单已填写内容，说明必要性、匹配度与可行性；禁止编造具体事实。";
+        }
+        if (t.matches(".*(计划|规划|设想|思路|举措|措施).*")) {
+            return "围绕该栏目撰写计划/规划类正文，120-200字：结合该教师岗位与表单已填写信息，分阶段或分方面给出可落地的安排；禁止编造具体项目名、荣誉或数字。";
+        }
+        return "围绕栏目「" + (label == null ? "" : label.trim()) + "」撰写正文，120-200字：仅依据给定事实数据与表单已填写栏位，贴合该教师岗位实际，表述具体；禁止编造具体单位名称、项目名、荣誉或数字，不要写与栏目无关的套话。";
     }
 
     /** 叙述字段的生成说明（key → 生成要求），供 LLM 与兜底文案使用 */

@@ -50,6 +50,12 @@ public class SecurityConfig {
                 .antMatchers("/api/v1/xixibuddy/**").permitAll()
                 // 知识库跨服务检索（X-Kb-Token 由控制器校验）
                 .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/kb/search").permitAll()
+                // 能力广场内网端点（控制器仅放行 127.0.0.1/::1；/auth/verify 校验 PAT，/audit 收审计）
+                .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/cap/auth/verify", "/api/v1/cap/auth/verify/").permitAll()
+                .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/cap/auth/internal/issue", "/api/v1/cap/auth/internal/issue/").permitAll()
+                .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/cap/auth/desktop/issue", "/api/v1/cap/auth/desktop/issue/").permitAll()
+                .antMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/cap/audit", "/api/v1/cap/audit/").permitAll()
+                .antMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/cap/market/index", "/api/v1/cap/market/index/").permitAll()
                 .antMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/kb/public-catalog").permitAll()
                 .antMatchers(HttpMethod.GET, "/api/v1/agents/**").permitAll()
                 .antMatchers("/api/v1/my-agents/**").access("@authz.has('agent.create')")

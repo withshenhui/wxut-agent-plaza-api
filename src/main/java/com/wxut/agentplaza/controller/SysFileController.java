@@ -28,6 +28,7 @@ public class SysFileController {
     @PostMapping("/upload")
     @Operation(summary = "上传文件")
     @OperationLog("上传文件")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.hasAny('admin.file','admin.config')")
     public Result<SysFile> upload(@RequestParam("file") MultipartFile file, Authentication auth) {
         Long userId = (Long) auth.getPrincipal();
         return Result.success(fileService.upload(file, userId));
@@ -35,32 +36,49 @@ public class SysFileController {
 
     @GetMapping
     @Operation(summary = "文件列表（分页）")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.has('admin.file')")
     public Result<com.wxut.agentplaza.common.PageResult<SysFile>> list(
+            @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return Result.success(fileService.list(page, size));
+        return Result.success(fileService.list(keyword, page, size));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "获取文件信息")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.has('admin.file')")
     public Result<SysFile> getById(@PathVariable Long id) {
-        return Result.success(fileService.getById(id));
+        SysFile f = fileService.getById(id);
+        if (f == null) return Result.error(404, "文件不存在");
+        return Result.success(f);
     }
 
     @GetMapping("/download/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.hasAny('admin.file','admin.config') or @authz.isPublicFile(#id)")
     @Operation(summary = "下载文件")
     public ResponseEntity<Resource> download(@PathVariable Long id) {
         SysFile sysFile = fileService.getById(id);
-        Resource resource = new FileSystemResource(new File(sysFile.getFilePath()));
+        if (sysFile == null || sysFile.getFilePath() == null) return ResponseEntity.notFound().build();
+        File f = new File(sysFile.getFilePath());
+        if (!f.exists() || !f.isFile()) return ResponseEntity.notFound().build();
+        Resource resource = new FileSystemResource(f);
+        String name = sysFile.getOriginalName() == null ? "file" : sysFile.getOriginalName().replace("\"", "").replace("\r", "").replace("\n", "");
+        MediaType mt;
+        try {
+            mt = MediaType.parseMediaType(sysFile.getMimeType() != null ? sysFile.getMimeType() : "application/octet-stream");
+        } catch (Exception e) {
+            mt = MediaType.APPLICATION_OCTET_STREAM;
+        }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + sysFile.getOriginalName() + "\"")
-                .contentType(MediaType.parseMediaType(sysFile.getMimeType() != null ? sysFile.getMimeType() : "application/octet-stream"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "\"")
+                .contentType(mt)
                 .body(resource);
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "删除文件")
     @OperationLog("删除文件")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.has('admin.file')")
     public Result<Void> delete(@PathVariable Long id) {
         fileService.delete(id);
         return Result.success();

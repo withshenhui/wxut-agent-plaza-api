@@ -5,7 +5,7 @@ import com.wxut.agentplaza.dto.UserDTO;
 import com.wxut.agentplaza.entity.SysUser;
 
 public interface SysUserService {
-    PageResult<SysUser> listUsers(String keyword, Integer status, int page, int size);
+    PageResult<SysUser> listUsers(String keyword, Integer status, String role, String college, int page, int size);
     SysUser getUserById(Long id);
     void updateUser(Long id, UserDTO dto);
     void updateStatus(Long id, Integer status);

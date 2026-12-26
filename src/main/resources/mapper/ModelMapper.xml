@@ -8,6 +8,12 @@
         <if test="category != null and category != ''">
             AND m.category = #{category}
         </if>
+        <if test="provider != null and provider != ''">
+            AND m.provider = #{provider}
+        </if>
+        <if test="type != null and type != ''">
+            AND m.type = #{type}
+        </if>
         <if test="keyword != null and keyword != ''">
             AND (m.name LIKE CONCAT('%', #{keyword}, '%')
                  OR m.description LIKE CONCAT('%', #{keyword}, '%')

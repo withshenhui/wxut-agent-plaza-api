@@ -22,7 +22,7 @@ public interface PermissionService {
 
     /**
      * 数据范围。
-     * @return {scope: "college"|"all", collegeId: 学院id(all 时为0), collegeName}
+     * @return {scope: "none"|"college"|"all", collegeId: 学院id(all 时0、none 时-1), collegeName}
      */
     Map<String, Object> scope(Long userId);
 
@@ -34,4 +34,7 @@ public interface PermissionService {
 
     /** 清除某用户权限缓存（权限变更后调用） */
     void evict(Long userId);
+
+    /** 清除全部用户权限缓存（角色默认/功能注册表变更后调用） */
+    void evictAll();
 }

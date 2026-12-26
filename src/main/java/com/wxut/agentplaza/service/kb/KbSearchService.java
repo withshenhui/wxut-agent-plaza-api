@@ -43,6 +43,13 @@ public class KbSearchService {
 
     private static final int RERANK_CANDIDATES = 20;
 
+    /** Rerank outcome: reranked=false means cosine fallback scores are still attached. */
+    private static class RerankResult {
+        final List<Hit> hits;
+        final boolean reranked;
+        RerankResult(List<Hit> hits, boolean reranked) { this.hits = hits; this.reranked = reranked; }
+    }
+
     private final KbMapper kbMapper;
     private final KbChunkMapper chunkMapper;
     private final KbEmbeddingService embedding;
@@ -80,14 +87,33 @@ public class KbSearchService {
         all.sort(new Comparator<Hit>() {
             public int compare(Hit x, Hit y) { return Float.compare(y.score, x.score); }
         });
-        all = rerank(query, all);
+        RerankResult rr = rerank(query, all);
+        all = filterLowRelevance(rr);
         return all.size() > topK ? new ArrayList<Hit>(all.subList(0, topK)) : all;
     }
 
+    /**
+     * Drop low-relevance hits so off-topic questions end up with no citations and are counted as missed.
+     * Reranker scores are 0..1 relevance probabilities (sys_config kb.search_min_score, default 0.05):
+     * off-topic queries score ~0.0001, relevant chunks 0.05-0.9.
+     * When rerank is unavailable, cosine scores are used with a stricter floor (kb.search_min_cosine_score, default 0.45).
+     */
+    private List<Hit> filterLowRelevance(RerankResult rr) {
+        float minScore = rr.reranked
+                ? cfgFloat("kb.search_min_score", 0.05f)
+                : cfgFloat("kb.search_min_cosine_score", 0.45f);
+        if (minScore <= 0f) return rr.hits;
+        List<Hit> kept = new ArrayList<Hit>();
+        for (Hit h : rr.hits) {
+            if (h.score >= minScore) kept.add(h);
+        }
+        return kept;
+    }
+
     /** Cross-encoder rerank of the top candidates via the campus rerank service; falls back to cosine order. */
-    private List<Hit> rerank(String query, List<Hit> sorted) {
+    private RerankResult rerank(String query, List<Hit> sorted) {
         int n = Math.min(sorted.size(), RERANK_CANDIDATES);
-        if (n <= 1) return sorted;
+        if (n <= 1) return new RerankResult(sorted, false);
         List<Hit> candidates = new ArrayList<Hit>(sorted.subList(0, n));
         try {
             String base = cfgVal("kb.rerank_base_url", "http://210.28.144.245:8015/v1");
@@ -141,12 +167,12 @@ public class KbSearchService {
                 Float s = scores.get(origPos.get(reordered.get(i)));
                 if (s != null) reordered.get(i).score = s;
             }
-            List<Hit> out = new ArrayList<Hit>(reordered);
-            out.addAll(sorted.subList(n, sorted.size()));
-            return out;
+            // Only reranked candidates are comparable on the rerank score scale; keep the
+            // un-reranked tail (which still carries cosine scores) out of the output.
+            return new RerankResult(reordered, true);
         } catch (Exception e) {
             System.err.println("[kb-rerank] failed, keep cosine order: " + e.getMessage());
-            return sorted;
+            return new RerankResult(sorted, false);
         }
     }
 
@@ -161,6 +187,14 @@ public class KbSearchService {
             if (v != null && !v.trim().isEmpty()) return v.trim();
         } catch (Exception ignore) {}
         return dft;
+    }
+
+    private float cfgFloat(String key, float dft) {
+        try {
+            return Float.parseFloat(cfgVal(key, String.valueOf(dft)));
+        } catch (Exception ignore) {
+            return dft;
+        }
     }
 
     private static String readAll(InputStream in) throws Exception {

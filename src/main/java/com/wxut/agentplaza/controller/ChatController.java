@@ -40,14 +40,16 @@ public class ChatController {
 
     @GetMapping("/sessions/{sessionId}")
     @Operation(summary = "获取会话详情")
-    public Result<ChatSessionVO> getSession(@PathVariable String sessionId) {
-        return Result.success(chatService.getSession(sessionId));
+    public Result<ChatSessionVO> getSession(@PathVariable String sessionId, Authentication auth) {
+        Long userId = (Long) auth.getPrincipal();
+        return Result.success(chatService.getSession(sessionId, userId));
     }
 
     @DeleteMapping("/sessions/{sessionId}")
     @Operation(summary = "删除会话")
-    public Result<Void> deleteSession(@PathVariable String sessionId) {
-        chatService.deleteSession(sessionId);
+    public Result<Void> deleteSession(@PathVariable String sessionId, Authentication auth) {
+        Long userId = (Long) auth.getPrincipal();
+        chatService.deleteSession(sessionId, userId);
         return Result.success();
     }
 
@@ -61,9 +63,10 @@ public class ChatController {
 
     @GetMapping("/sessions/{sessionId}/messages")
     @Operation(summary = "获取消息列表")
-    public Result<PageResult<ChatMessageVO>> listMessages(@PathVariable String sessionId,
+    public Result<PageResult<ChatMessageVO>> listMessages(@PathVariable String sessionId, Authentication auth,
                                                           @RequestParam(defaultValue = "1") int page,
                                                           @RequestParam(defaultValue = "50") int size) {
-        return Result.success(chatService.listMessages(sessionId, page, size));
+        Long userId = (Long) auth.getPrincipal();
+        return Result.success(chatService.listMessages(sessionId, userId, page, size));
     }
 }

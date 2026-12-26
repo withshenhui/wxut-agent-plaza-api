@@ -48,7 +48,8 @@ public class FormAgentService {
                 }
                 log.info("智能填报：已种子 {} 套预置模板", FormFieldCatalog.presets().size());
             }
-            upgradeKhglPreset();
+            upgradePresets();
+            upgradeCustomTemplates();
         } catch (Exception e) {
             log.error("智能填报：预置模板种子失败（不阻塞启动）: {}", e.getMessage());
         }
@@ -76,38 +77,130 @@ public class FormAgentService {
     }
 
     /**
-     * 预置“年度考核登记表”升级为省级实模板版（幂等）：
-     * 旧版 fields_json 不含 summary1，命中即覆盖字段定义与文件信息。
+     * 预置实模板幂等同步（代码即真理，仅动 source=preset）：
+     * 库中缺失则补种（新增预置模板自动上架），已存在则按名称对齐 description / 字段 schema / 模板文件。
+     * 只同步 FormFieldCatalog.presets() 中明确声明的模板，不会复活历史上删除的无文件占位。
      */
-    /** 预置「年度考核登记表」幂等同步：description/字段schema/模板文件与代码不一致即覆盖（代码即真理；仅动 source=preset） */
-    private void upgradeKhglPreset() {
+    private void upgradePresets() {
         try {
             List<FormTemplate> all = templateMapper.selectList(null);
-            for (FormTemplate t : all) {
-                if (!"preset".equals(t.getSource())) continue;
-                boolean isKh = t.getName() != null && t.getName().contains("年度考核登记表");
-                if (!isKh) continue;
-                for (Object[] p : FormFieldCatalog.presets()) {
-                    if ("年度考核登记表".equals(p[0])) {
-                        FormTemplate fresh = toTemplate(p);
-                        boolean same = fresh.getFieldsJson().equals(t.getFieldsJson())
-                                && fresh.getDescription().equals(t.getDescription())
-                                && String.valueOf(fresh.getFilePath()).equals(String.valueOf(t.getFilePath()));
-                        if (!same) {
-                            t.setDescription(fresh.getDescription());
-                            t.setFileType(fresh.getFileType());
-                            t.setFileName(fresh.getFileName());
-                            t.setFilePath(fresh.getFilePath());
-                            t.setFieldsJson(fresh.getFieldsJson());
-                            t.setFieldCount(fresh.getFieldCount());
-                            templateMapper.updateById(t);
-                            log.info("智能填报：已同步「年度考核登记表」预置模板（字段/文案与代码对齐）");
-                        }
+            for (Object[] p : FormFieldCatalog.presets()) {
+                String name = (String) p[0];
+                FormTemplate hit = null;
+                for (FormTemplate t : all) {
+                    if (!"preset".equals(t.getSource()) || t.getName() == null) continue;
+                    if (name.equals(t.getName())
+                            || (name.contains("年度考核登记表") && t.getName().contains("年度考核登记表"))) {
+                        hit = t;
+                        break;
                     }
+                }
+                FormTemplate fresh = toTemplate(p);
+                if (hit == null) {
+                    templateMapper.insert(fresh);
+                    log.info("智能填报：已补种预置模板「{}」", name);
+                    continue;
+                }
+                boolean same = fresh.getFieldsJson().equals(hit.getFieldsJson())
+                        && fresh.getDescription().equals(hit.getDescription())
+                        && String.valueOf(fresh.getFilePath()).equals(String.valueOf(hit.getFilePath()))
+                        && String.valueOf(fresh.getFileName()).equals(String.valueOf(hit.getFileName()));
+                if (!same) {
+                    hit.setDescription(fresh.getDescription());
+                    hit.setFileType(fresh.getFileType());
+                    hit.setFileName(fresh.getFileName());
+                    hit.setFilePath(fresh.getFilePath());
+                    hit.setFieldsJson(fresh.getFieldsJson());
+                    hit.setFieldCount(fresh.getFieldCount());
+                    templateMapper.updateById(hit);
+                    log.info("智能填报：已同步预置模板「{}」（字段/文案/文件与代码对齐）", name);
                 }
             }
         } catch (Exception e) {
-            log.error("智能填报：考核表模板升级失败（不阻塞启动）: {}", e.getMessage());
+            log.error("智能填报：预置模板同步失败（不阻塞启动）: {}", e.getMessage());
+        }
+    }
+
+    /** 存量自定义模板字段升级（幂等）：按 OCR 标签语义重新归类（数仓直填 db / 适合 AI 起草 ai / 人工补充 need） */
+    private void upgradeCustomTemplates() {
+        try {
+            List<FormTemplate> all = templateMapper.selectList(null);
+            for (FormTemplate t : all) {
+                if (!"custom".equals(t.getSource())) continue;
+                List<Map<String, Object>> fields = parseFields(t);
+                boolean changed = false;
+                for (Map<String, Object> f : fields) {
+                    // 已由大模型语义分析的新模板：尊重模型判断，不用规则覆盖
+                    if (Boolean.TRUE.equals(f.get("llmAnalyzed"))) continue;
+                    String label = str(f.get("label"));
+                    if (label.isEmpty()) continue;
+                    String src = str(f.get("src"));
+                    String hint = str(f.get("hint"));
+                    // 数仓同义标签优先
+                    FormFieldCatalog.Def d = FormFieldCatalog.resolveByAlias(label);
+                    if (d != null && "db".equals(d.src)) {
+                        if (!"db".equals(src) || !d.key.equals(str(f.get("key")))) {
+                            f.put("src", "db");
+                            f.put("key", d.key);
+                            f.put("conf", d.conf);
+                            f.put("basis", d.basis == null ? "" : d.basis);
+                            f.put("hint", d.hint == null ? "" : d.hint);
+                            f.remove("wide");
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    if ("material".equals(src)) continue;
+                    if (FormFieldCatalog.isReviewLabel(label)) {
+                        // 意见 / 审核 / 签章类：他人填写，系统不生成
+                        if (!"need".equals(src) || !Boolean.TRUE.equals(f.get("wide"))
+                                || "ai".equals(src) || !str(f.get("key")).isEmpty()) {
+                            f.put("src", "need");
+                            f.put("key", "");
+                            f.put("conf", 0.0);
+                            f.put("basis", "");
+                            if (hint.isEmpty()) f.put("hint", "由相关单位/负责人填写并签署，系统不自动生成");
+                            f.put("wide", true);
+                            changed = true;
+                        }
+                    } else if (FormFieldCatalog.isAiDraftableLabel(label)) {
+                        // 叙述类栏位：标记为 AI 可起草 / 润色（使用通用 key，不套用考核表/申报书固定口径）
+                        if (!"ai".equals(src) || !str(f.get("key")).isEmpty()) {
+                            f.put("src", "ai");
+                            f.put("key", "");
+                            f.put("conf", 0.82);
+                            f.put("basis", "大模型结合数仓事实与本人填写内容起草 · 请核对后修改");
+                            f.put("hint", "可留空由 AI 起草；也可先写要点，AI 会结合润色");
+                            f.remove("wide");
+                            changed = true;
+                        }
+                    } else {
+                        boolean needChange = !"need".equals(src) || !str(f.get("key")).isEmpty();
+                        if (FormParseService.isWideLabel(label) && !Boolean.TRUE.equals(f.get("wide"))) {
+                            f.put("wide", true);
+                            changed = true;
+                        }
+                        if (needChange) {
+                            f.put("src", "need");
+                            f.put("key", "");
+                            f.put("conf", 0.0);
+                            f.put("basis", "");
+                            if (hint.isEmpty()) {
+                                f.put("hint", FormParseService.isWideLabel(label) ? "请按实际情况填写" : "数仓暂无对应字段，请手动填写");
+                            }
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) {
+                    t.setFieldsJson(writeFields(fields));
+                    t.setFieldCount(fields.size());
+                    templateMapper.updateById(t);
+                    log.info("智能填报：已升级自定义模板 #{} 字段映射", t.getId());
+                }
+            }
+        } catch (Exception e) {
+            log.error("智能填报：自定义模板字段升级失败（不阻塞启动）: {}", e.getMessage());
         }
     }
 
@@ -157,12 +250,13 @@ public class FormAgentService {
     /** 上传自定义模板：解析 → 字段映射 → 入库（文件持久化到磁盘，供后续导出） */
     public Map<String, Object> createFromUpload(MultipartFile file, String name, String createdBy) throws Exception {
         String fileName = file.getOriginalFilename() == null ? "自定义模板" : file.getOriginalFilename();
+        if (file.getSize() > 20L * 1024 * 1024) throw new IllegalArgumentException("单个文件不超过 20MB");
         byte[] bytes = readAll(file);
-        List<String> labels = parseService.extractLabels(bytes, fileName);
-        if (labels.isEmpty()) {
+        // 先 OCR/文本抽取，再由大模型识别栏目并判断处理方式（失败时内部回退规则解析）
+        List<Map<String, Object>> fields = parseService.analyzeFile(bytes, fileName);
+        if (fields.isEmpty()) {
             throw new IllegalArgumentException("未在模板中识别出可填写字段，请确认文件为包含表格/栏目的 docx、xlsx 或 pdf");
         }
-        List<Map<String, Object>> fields = parseService.mapFields(labels);
         FormTemplate t = new FormTemplate();
         t.setName(name == null || name.trim().isEmpty() ? fileName.replaceAll("\\.[^.]+$", "") : name.trim());
         t.setDescription("自定义模板 · " + fileName + " · 已建立字段映射");
@@ -181,15 +275,30 @@ public class FormAgentService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", t.getId());
         out.put("name", t.getName());
+        out.put("fileName", fileName);
+        out.put("fileType", t.getFileType());
         out.put("fieldCount", t.getFieldCount());
-        int db = 0, ai = 0;
+        int db = 0, ai = 0, need = 0, review = 0;
+        List<Map<String, Object>> brief = new ArrayList<>();
         for (Map<String, Object> f : fields) {
-            if ("db".equals(f.get("src"))) db++;
-            if ("ai".equals(f.get("src"))) ai++;
+            String src = f.get("src") == null ? "need" : String.valueOf(f.get("src"));
+            boolean isReview = "review".equals(f.get("role"));
+            if ("db".equals(src)) db++;
+            else if ("ai".equals(src)) ai++;
+            else if (isReview) review++;
+            else need++;
+            Map<String, Object> b = new LinkedHashMap<>();
+            b.put("label", f.get("label"));
+            b.put("src", isReview ? "review" : src);
+            b.put("wide", Boolean.TRUE.equals(f.get("wide")));
+            b.put("hint", f.get("hint") == null ? "" : f.get("hint"));
+            brief.add(b);
         }
         out.put("dbCount", db);
         out.put("aiCount", ai);
-        out.put("needCount", fields.size() - db - ai);
+        out.put("needCount", need);
+        out.put("reviewCount", review);
+        out.put("fields", brief);
         return out;
     }
 
@@ -246,6 +355,18 @@ public class FormAgentService {
     }
 
     public void deleteTemplate(Long id) {
+        templateMapper.deleteById(id);
+    }
+
+    /** 上传者撤销本人刚上传、尚未开始填报的自定义模板（预览弹窗取消/重新上传时清理） */
+    public void deleteOwnCustomTemplate(Long id, String username) {
+        FormTemplate t = id == null ? null : templateMapper.selectById(id);
+        if (t == null) return;
+        if (!"custom".equals(t.getSource()) || username == null || !username.equals(t.getCreatedBy())) {
+            throw new IllegalArgumentException("只能删除本人上传的自定义模板");
+        }
+        Long rc = recordMapper.selectCount(new LambdaQueryWrapper<FormRecord>().eq(FormRecord::getTemplateId, id));
+        if (rc != null && rc > 0) throw new IllegalArgumentException("该模板已有填报记录，不能删除");
         templateMapper.deleteById(id);
     }
 
@@ -311,14 +432,18 @@ public class FormAgentService {
         r.setTemplateName(t.getName());
         r.setTeacherName(teacherName == null ? "" : teacherName);
         r.setTeacherId(teacherId == null ? "" : teacherId);
-        List<Map<String, Object>> fs = fields != null ? fields : parseFields(t);
-        // 考核年度：隐藏字段，由流水线大模型分析生成（导出与预览共用）
-        Map<String, Object> khnf = new LinkedHashMap<>();
-        khnf.put("g", "g0"); khnf.put("label", "考核年度");
-        khnf.put("src", "calc"); khnf.put("key", "_khnf"); khnf.put("val", "");
-        fs.add(khnf);
+        List<Map<String, Object>> fs = fields != null ? fields : new ArrayList<>(parseFields(t));
+        // 考核年度：仅年度考核类模板需要的隐藏字段，由流水线大模型分析生成（导出与预览共用）
+        boolean needKhnf = fs.stream().anyMatch(f -> "summary1".equals(str(f.get("key"))))
+                || (t.getName() != null && t.getName().contains("年度考核登记表"));
+        if (needKhnf && fs.stream().noneMatch(f -> "_khnf".equals(str(f.get("key"))))) {
+            Map<String, Object> khnf = new LinkedHashMap<>();
+            khnf.put("g", "g0"); khnf.put("label", "考核年度");
+            khnf.put("src", "calc"); khnf.put("key", "_khnf"); khnf.put("val", "");
+            fs.add(khnf);
+        }
         r.setFieldsJson(writeFields(fs));
-        r.setTotalCount(fs.size() - 1);
+        r.setTotalCount((int) fs.stream().filter(f -> !isHidden(f) && !isReviewField(f)).count());
         r.setFillCount(countFilled(fs));
         r.setStatus(statusOf(fs));
         r.setExportFormats("");
@@ -338,7 +463,7 @@ public class FormAgentService {
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> fs = (List<Map<String, Object>>) fields;
             r.setFieldsJson(writeFields(fs));
-            r.setTotalCount((int) fs.stream().filter(f -> !isHidden(f)).count());
+            r.setTotalCount((int) fs.stream().filter(f -> !isHidden(f) && !isReviewField(f)).count());
             r.setFillCount(countFilled(fs));
             // 显式 status 优先（点「完成」即完成，不被 need 字段空值否决）；未带则按填写完整度推导
             r.setStatus(body.containsKey("status") ? String.valueOf(body.get("status")) : statusOf(fs));
@@ -399,7 +524,7 @@ public class FormAgentService {
         byte[] bytes = file.getBytes();
         String text = parseService.extractText(bytes, name);
         if (text == null || text.trim().isEmpty()) {
-            throw new IllegalArgumentException("未能解析出文本内容（可能是扫描版 PDF，请改用可选中文本的文件）");
+            throw new IllegalArgumentException("未能解析出文本内容，请确认文件清晰可辨识后重试");
         }
         List<Map<String, Object>> fields = om.readValue(r.getFieldsJson(), List.class);
         Map<String, String> vals = parseService.extractValues(text, fields);
@@ -447,7 +572,7 @@ public class FormAgentService {
     private static int countFilled(List<Map<String, Object>> fields) {
         int n = 0;
         for (Map<String, Object> f : fields) {
-            if (isHidden(f)) continue;
+            if (isHidden(f) || isReviewField(f)) continue;
             String val = str(f.get("val"));
             if ("need".equals(f.get("src")) && val.isEmpty()) continue;
             if (val.isEmpty() && !"need".equals(f.get("src"))) continue;
@@ -461,8 +586,14 @@ public class FormAgentService {
         return String.valueOf(f.get("key")).startsWith("_");
     }
 
+    /** 线下签署类字段（role=review）：由相关单位填写，不参与填写进度与必填状态统计 */
+    static boolean isReviewField(Map<String, Object> f) {
+        return "review".equals(str(f.get("role")));
+    }
+
     private static String statusOf(List<Map<String, Object>> fields) {
         for (Map<String, Object> f : fields) {
+            if (isReviewField(f)) continue;
             if ("need".equals(f.get("src")) && str(f.get("val")).isEmpty()) return "todo";
         }
         return "done";

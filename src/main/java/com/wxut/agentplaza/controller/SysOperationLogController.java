@@ -18,10 +18,11 @@ public class SysOperationLogController {
 
     @GetMapping
     @Operation(summary = "获取操作日志列表")
-    public Result<PageResult<java.util.Map<String, Object>>> list(@RequestParam(required = false) String username,
-                                                     @RequestParam(required = false) String operation,
+    public Result<PageResult<java.util.Map<String, Object>>> list(@RequestParam(required = false) String keyword,
+                                                     @RequestParam(required = false) String from,
+                                                     @RequestParam(required = false) String to,
                                                      @RequestParam(defaultValue = "1") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
-        return Result.success(logService.listLogs(username, operation, page, size));
+        return Result.success(logService.listLogs(keyword, from, to, page, size));
     }
 }

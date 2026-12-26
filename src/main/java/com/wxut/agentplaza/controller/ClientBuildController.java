@@ -146,7 +146,7 @@ public class ClientBuildController {
     // ================= 管理接口 =================
 
     @PostMapping("/upload")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.file')")
     @Operation(summary = "上传安装包（管理员）")
     public Result<Map<String, Object>> upload(@RequestParam("file") MultipartFile file,
                                               @RequestParam String platform,
@@ -190,7 +190,7 @@ public class ClientBuildController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.file')")
     @Operation(summary = "编辑（版本/展示名/说明/排序/上下架）")
     public Result<Void> update(@PathVariable Long id, @RequestBody Map<String, Object> body, Authentication auth) {
         ClientBuild b = mapper.selectById(id);
@@ -207,7 +207,7 @@ public class ClientBuildController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.file')")
     @Operation(summary = "删除安装包（含文件）")
     public Result<Void> delete(@PathVariable Long id, Authentication auth) {
         ClientBuild b = mapper.selectById(id);
@@ -223,7 +223,7 @@ public class ClientBuildController {
     }
 
     @GetMapping("/all")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.file')")
     @Operation(summary = "全量列表（管理员，含下架）")
     public Result<List<ClientBuild>> listAll() {
         return Result.success(mapper.selectList(new LambdaQueryWrapper<ClientBuild>()

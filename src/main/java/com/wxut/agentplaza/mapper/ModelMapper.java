@@ -9,5 +9,6 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface ModelMapper extends BaseMapper<Model> {
 
-    IPage<Model> searchModels(IPage<Model> page, @Param("category") String category, @Param("keyword") String keyword);
+    IPage<Model> searchModels(IPage<Model> page, @Param("category") String category, @Param("keyword") String keyword,
+                              @Param("provider") String provider, @Param("type") String type);
 }

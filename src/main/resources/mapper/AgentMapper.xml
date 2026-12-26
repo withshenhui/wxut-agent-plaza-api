@@ -4,17 +4,36 @@
     <select id="searchAgents" resultType="com.wxut.agentplaza.entity.Agent">
         SELECT DISTINCT a.* FROM agent a
         LEFT JOIN agent_tag at ON a.id = at.agent_id
-        WHERE a.status = 1
+        WHERE 1 = 1
+        <if test="statusFilter != null">
+            AND a.status = #{statusFilter}
+        </if>
         <if test="building != null">
             AND (a.is_building IS NULL OR a.is_building = #{building})
         </if>
         <if test="categoryId != null">
             AND a.category_id = #{categoryId}
         </if>
+        <if test="recommend != null">
+            AND a.is_recommended = #{recommend}
+        </if>
         <if test="keyword != null and keyword != ''">
             AND (a.name LIKE CONCAT('%', #{keyword}, '%')
                  OR a.description LIKE CONCAT('%', #{keyword}, '%')
                  OR at.tag_name LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="onlyPublished != null and onlyPublished">
+            AND (a.owner_user_id IS NULL
+                 OR (a.publish_status = 'published'
+                 <if test="bypassScope == null or bypassScope == false">
+                     AND (a.scope_type IS NULL OR a.scope_type &lt;&gt; 'college'
+                          OR (#{viewerCollegeId,jdbcType=INTEGER} IS NOT NULL AND a.scope_college_id = #{viewerCollegeId,jdbcType=INTEGER})
+                          OR (#{viewerId,jdbcType=BIGINT} IS NOT NULL AND a.owner_user_id = #{viewerId,jdbcType=BIGINT}))
+                 </if>
+                 ))
+        </if>
+        <if test="publishStatus != null and publishStatus != ''">
+            AND a.publish_status = #{publishStatus}
         </if>
         ORDER BY a.sort_order ASC, a.id ASC
     </select>

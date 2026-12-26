@@ -30,7 +30,7 @@ public class ModelServiceImpl implements ModelService {
     @Override
     public PageResult<ModelVO> search(ModelQueryDTO dto) {
         Page<Model> page = new Page<>(dto.getPage(), dto.getSize());
-        IPage<Model> result = modelMapper.searchModels(page, dto.getCategory(), dto.getKeyword());
+        IPage<Model> result = modelMapper.searchModels(page, dto.getCategory(), dto.getKeyword(), dto.getProvider(), dto.getType());
         Map<Long, List<String>> tagMap = getTagMap(result.getRecords());
         List<ModelVO> vos = result.getRecords().stream().map(m -> toModelVO(m, tagMap)).collect(Collectors.toList());
         PageResult<ModelVO> pr = new PageResult<>();

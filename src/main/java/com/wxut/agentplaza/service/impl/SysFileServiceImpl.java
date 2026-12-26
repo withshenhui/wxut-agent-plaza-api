@@ -62,10 +62,14 @@ public class SysFileServiceImpl implements SysFileService {
     }
 
     @Override
-    public com.wxut.agentplaza.common.PageResult<SysFile> list(int page, int size) {
+    public com.wxut.agentplaza.common.PageResult<SysFile> list(String keyword, int page, int size) {
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysFile> w =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isEmpty()) {
+            w.and(q -> q.like(SysFile::getOriginalName, keyword).or().like(SysFile::getStoredName, keyword));
+        }
+        w.orderByDesc(SysFile::getCreatedAt);
         return com.wxut.agentplaza.common.PageResult.of(fileMapper.selectPage(
-                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size),
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysFile>()
-                        .orderByDesc(SysFile::getCreatedAt)));
+                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size), w));
     }
 }

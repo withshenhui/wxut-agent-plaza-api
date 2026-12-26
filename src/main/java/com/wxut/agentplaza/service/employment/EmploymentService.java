@@ -45,11 +45,17 @@ public class EmploymentService {
         p.setProperty("password", pwd);
         p.setProperty("options", "-c default_transaction_read_only=on"); // 只读铁律
         Connection c = DriverManager.getConnection(url, p);
-        try (Statement st = c.createStatement()) {
-            st.execute("SET search_path TO public");
-            st.execute("SET statement_timeout = '8s'");
+        try {
+            try (Statement st = c.createStatement()) {
+                st.execute("SET search_path TO public");
+                st.execute("SET statement_timeout = '8s'");
+            }
+            return c;
+        } catch (Exception e) {
+            // 初始化失败也必须关闭连接，避免泄漏占用数据库连接
+            try { c.close(); } catch (Exception ignore) {}
+            throw e;
         }
-        return c;
     }
 
     /** 按学号取学生画像：遍历各学院学生基本信息表；只取非敏感字段 */
@@ -89,7 +95,7 @@ public class EmploymentService {
                     ResultSet rs = ps.executeQuery();
                     if (rs.next() && rs.getInt(1) > 0) {
                         try (PreparedStatement ps2 = c.prepareStatement(
-                                "SELECT COUNT(*), AVG(CASE WHEN \"成绩\" ~ '^[0-9.]+$' THEN \"成绩\"::numeric ELSE NULL END) FROM \"学生成绩信息_" + out.get("college") + "\" WHERE \"学号\"=?")) {
+                                "SELECT COUNT(*), AVG(\"总成绩\") FROM \"学生成绩信息_" + out.get("college") + "\" WHERE \"学号\"=?")) {
                             ps2.setString(1, studentNo);
                             ResultSet r2 = ps2.executeQuery();
                             if (r2.next()) {
@@ -346,15 +352,188 @@ public class EmploymentService {
 
     public Map<String, Object> overview(String collegeFilter) {
         Map<String, Object> out = new LinkedHashMap<>();
+        boolean scoped = collegeFilter != null && !collegeFilter.trim().isEmpty();
+        String college = scoped ? collegeFilter.trim() : null;
+        out.put("scope", scoped ? "college" : "all");
+        if (scoped) out.put("college", college);
         try (Connection c = dataSource.getConnection()) {
-            // 岗位总量 / 来源分布 / 城市分布 TOP / 供需（意向方向 vs 供给方向——一期用专业关键词粗口径）
+            // 岗位库为全校共享资源：岗位总量 / 来源分布 / 城市分布 TOP 不随学院变化
             out.put("jobTotal", one(c, "SELECT COUNT(*) FROM job_post WHERE status='active'"));
             out.put("jobByCity", rows(c, "SELECT city, COUNT(*) n FROM job_post WHERE status='active' AND city IS NOT NULL GROUP BY city ORDER BY n DESC LIMIT 10"));
-            out.put("intentTotal", one(c, "SELECT COUNT(*) FROM student_intent"));
-            out.put("intentByCity", rows(c, "SELECT city, COUNT(*) n FROM student_intent WHERE city IS NOT NULL AND city<>'' AND city<>'[]' GROUP BY city ORDER BY n DESC LIMIT 10"));
-            out.put("recTotal", one(c, "SELECT COUNT(*) FROM rec_result"));
+            out.put("helpRule", "已使用就业助手、最高匹配分 < 60，或使用后未填意向的学生");
+            if (!scoped) {
+                out.put("intentTotal", one(c, "SELECT COUNT(*) FROM student_intent"));
+                out.put("intentByCity", rows(c, "SELECT city, COUNT(*) n FROM student_intent WHERE city IS NOT NULL AND city<>'' AND city<>'[]' GROUP BY city ORDER BY n DESC LIMIT 10"));
+                out.put("recTotal", one(c, "SELECT COUNT(*) FROM rec_result"));
+                out.put("helpList", rows(c,
+                        "SELECT r.student_no AS studentNo, MAX(r.score) AS topScore, COUNT(*) AS recCount, MAX(r.created_at) AS lastAt"
+                                + " FROM rec_result r GROUP BY r.student_no HAVING MAX(r.score) < 60 ORDER BY topScore ASC LIMIT 50"));
+                out.put("usedNoIntent", one(c,
+                        "SELECT COUNT(DISTINCT r.student_no) FROM rec_result r"
+                                + " LEFT JOIN student_intent i ON i.student_no = r.student_no WHERE i.student_no IS NULL"));
+                return out;
+            }
+
+            // 学院数据范围：学号集合来自数仓学生基本信息表（"学院" 字段），再过滤意向/推荐记录
+            Set<String> nos = collegeStudentNos(college);
+            out.put("studentTotal", (long) nos.size());
+
+            List<Map<String, Object>> intentRows = filteredRows(c, "SELECT student_no, city FROM student_intent", nos);
+            out.put("intentTotal", (long) intentRows.size());
+            Map<String, Long> cityCounts = new LinkedHashMap<>();
+            Set<String> intentNos = new HashSet<>();
+            for (Map<String, Object> r : intentRows) {
+                String no = trim(r.get("student_no"));
+                if (no != null) intentNos.add(no);
+                String city = trim(r.get("city"));
+                if (city != null && !"[]".equals(city)) {
+                    cityCounts.merge(city, 1L, Long::sum);
+                }
+            }
+            out.put("intentByCity", topCityRows(cityCounts, 10));
+
+            List<Map<String, Object>> recRows = filteredRows(c, "SELECT student_no, score, created_at FROM rec_result", nos);
+            out.put("recTotal", (long) recRows.size());
+            Map<String, Object[]> agg = new LinkedHashMap<>(); // studentNo -> [maxScore, recCount, lastAt]
+            for (Map<String, Object> r : recRows) {
+                String no = trim(r.get("student_no"));
+                if (no == null) continue;
+                Object[] a = agg.get(no);
+                if (a == null) { a = new Object[]{null, 0L, null}; agg.put(no, a); }
+                a[1] = (Long) a[1] + 1L;
+                Object sc = r.get("score");
+                if (sc instanceof Number) {
+                    double d = ((Number) sc).doubleValue();
+                    if (a[0] == null || d > (Double) a[0]) a[0] = d;
+                }
+                Object ca = r.get("created_at");
+                if (ca != null && (a[2] == null || String.valueOf(ca).compareTo(String.valueOf(a[2])) > 0)) a[2] = ca;
+            }
+            List<Map<String, Object>> helpList = new ArrayList<>();
+            long usedNoIntent = 0;
+            for (Map.Entry<String, Object[]> en : agg.entrySet()) {
+                if (!intentNos.contains(en.getKey())) usedNoIntent++;
+                Double top = (Double) en.getValue()[0];
+                if (top != null && top < 60) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("studentNo", en.getKey());
+                    m.put("topScore", top);
+                    m.put("recCount", en.getValue()[1]);
+                    m.put("lastAt", en.getValue()[2]);
+                    helpList.add(m);
+                }
+            }
+            Collections.sort(helpList, new Comparator<Map<String, Object>>() {
+                public int compare(Map<String, Object> a, Map<String, Object> b) {
+                    return Double.compare(((Number) a.get("topScore")).doubleValue(), ((Number) b.get("topScore")).doubleValue());
+                }
+            });
+            if (helpList.size() > 50) helpList = new ArrayList<>(helpList.subList(0, 50));
+            out.put("helpList", helpList);
+            out.put("usedNoIntent", usedNoIntent);
         } catch (Exception e) { log.warn("就业：看板聚合失败：{}", e.getMessage()); }
         return out;
+    }
+
+    /** 按学院从数仓学生基本信息表汇总学号（跨学院表遍历，单表失败忽略）。 */
+    private Set<String> collegeStudentNos(String college) {
+        Set<String> out = new LinkedHashSet<>();
+        if (college == null || college.isEmpty()) return out;
+        try (Connection c = pg()) {
+            List<String> tables = new ArrayList<>();
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE '学生基本信息%'")) {
+                ResultSet rs = ps.executeQuery();
+                while (rs.next()) tables.add(rs.getString(1));
+            }
+            for (String tb : tables) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT \"学号\" FROM \"" + tb + "\" WHERE \"学院\"=?")) {
+                    ps.setString(1, college);
+                    ResultSet rs = ps.executeQuery();
+                    while (rs.next()) {
+                        String no = trim(rs.getString(1));
+                        if (no != null) out.add(no);
+                    }
+                } catch (Exception ignore) {}
+            }
+        } catch (Exception e) { log.warn("就业：学院学号集合查询失败 {}: {}", college, e.getMessage()); }
+        return out;
+    }
+
+    /** 按学号集合过滤查询（分块 IN，避免超长 SQL）。 */
+    private List<Map<String, Object>> filteredRows(Connection c, String baseSql, Set<String> nos) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (nos == null || nos.isEmpty()) return out;
+        List<String> all = new ArrayList<>(nos);
+        for (int i = 0; i < all.size(); i += 400) {
+            List<String> chunk = all.subList(i, Math.min(all.size(), i + 400));
+            StringBuilder in = new StringBuilder();
+            for (int j = 0; j < chunk.size(); j++) {
+                if (j > 0) in.append(',');
+                in.append('?');
+            }
+            String sql = baseSql + " WHERE student_no IN (" + in + ")";
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                for (int j = 0; j < chunk.size(); j++) ps.setString(j + 1, chunk.get(j));
+                try (ResultSet rs = ps.executeQuery()) {
+                    ResultSetMetaData md = rs.getMetaData();
+                    while (rs.next()) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (int k = 1; k <= md.getColumnCount(); k++) row.put(md.getColumnLabel(k), rs.getObject(k));
+                        out.add(row);
+                    }
+                }
+            } catch (Exception ignore) {}
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> topCityRows(Map<String, Long> counts, int limit) {
+        List<Map.Entry<String, Long>> es = new ArrayList<>(counts.entrySet());
+        es.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int i = 0; i < es.size() && i < limit; i++) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("city", es.get(i).getKey());
+            m.put("n", es.get(i).getValue());
+            out.add(m);
+        }
+        return out;
+    }
+
+    private static String trim(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    /** 意向卡选项：城市取自真实岗位库（活跃岗位 TOP）；无数据时前端回退默认选项 */
+    public Map<String, Object> meta() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        try (Connection c = dataSource.getConnection()) {
+            List<String> cities = new ArrayList<>();
+            for (Map<String, Object> r : rows(c,
+                    "SELECT city, COUNT(*) n FROM job_post WHERE status='active' AND city IS NOT NULL AND city<>'' GROUP BY city ORDER BY n DESC LIMIT 20")) {
+                String city = shortCity(str(r.get("city")));
+                if (city != null && !city.isEmpty() && !cities.contains(city)) cities.add(city);
+                if (cities.size() >= 6) break;
+            }
+            out.put("cities", cities);
+            out.put("jobTotal", one(c, "SELECT COUNT(*) FROM job_post WHERE status='active'"));
+        } catch (Exception e) { log.warn("就业：meta 查询失败：{}", e.getMessage()); }
+        return out;
+    }
+
+    /** 城市名归一化：「江苏省南京市」→「南京」；直辖市取前两字；无省级前缀的原样返回 */
+    static String shortCity(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return s;
+        if (s.matches("^(北京|天津|上海|重庆).*")) return s.substring(0, 2);
+        s = s.replaceAll("^(河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|广西|海南|四川|贵州|云南|陕西|甘肃|青海|内蒙古|西藏|宁夏|新疆)(省|市|自治区|壮族自治区|回族自治区|维吾尔自治区)?", "");
+        s = s.replaceAll("市$", "");
+        return s.isEmpty() ? raw.trim() : s;
     }
 
     private long one(Connection c, String sql) {
@@ -390,7 +569,21 @@ public class EmploymentService {
             String first = out.get(0);
             if (first.length() > 2) out.add(first.substring(0, 2)); // 前缀词（"机械"）
         }
-        return out.size() > 5 ? new ArrayList<>(out.subList(0, 5)) : out;
+        // 专业大类 → 岗位通用词扩展（岗位库以"工程/技术/销售/软件"等通用词命名，避免专业全名匹配为零）
+        java.util.List<String> ext = new java.util.ArrayList<>();
+        if (m.contains("物联网") || m.contains("计算机") || m.contains("软件") || m.contains("通信") || m.contains("网络") || m.contains("信息"))
+            ext.addAll(java.util.Arrays.asList("软件", "开发", "技术", "信息", "工程"));
+        if (m.contains("机械") || m.contains("机电") || m.contains("制造") || m.contains("数控") || m.contains("模具"))
+            ext.addAll(java.util.Arrays.asList("机械", "装备", "制造", "技术", "工艺"));
+        if (m.contains("营销") || m.contains("市场") || m.contains("商务") || m.contains("管理") || m.contains("物流"))
+            ext.addAll(java.util.Arrays.asList("市场", "销售", "运营", "商务", "管理"));
+        if (m.contains("会计") || m.contains("财务") || m.contains("金融")) ext.addAll(java.util.Arrays.asList("会计", "财务", "审计", "金融"));
+        if (m.contains("旅游") || m.contains("酒店") || m.contains("会展")) ext.addAll(java.util.Arrays.asList("旅游", "酒店", "服务", "运营"));
+        if (m.contains("艺术") || m.contains("设计") || m.contains("视觉") || m.contains("广告")) ext.addAll(java.util.Arrays.asList("设计", "美工", "视觉", "运营"));
+        if (m.contains("汽车") || m.contains("车辆")) ext.addAll(java.util.Arrays.asList("汽车", "车辆", "机电", "维修"));
+        if (m.contains("集成") || m.contains("电子") || m.contains("半导体") || m.contains("电气")) ext.addAll(java.util.Arrays.asList("电子", "集成电路", "半导体", "电气", "工艺"));
+        for (String e : ext) if (!out.contains(e)) out.add(e);
+        return out.size() > 8 ? new ArrayList<>(out.subList(0, 8)) : out;
     }
 
     static List<String> splitList(String s) {

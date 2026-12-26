@@ -62,6 +62,40 @@ public class JwtTokenProvider {
         }
     }
 
+    /**
+     * 桌面客户端平台登录态（XixiBuddy 账号协议）。以 JWT 取代内存态 token：
+     * Tomcat 重启不再强制客户端重新登录，对话上报等后台链路可长期沿用。
+     */
+    public String generatePlatformSessionToken(String username, String name, long ttlMs) {
+        Date now = new Date();
+        return Jwts.builder()
+                .subject(username)
+                .claim("n", name == null || name.isEmpty() ? username : name)
+                .claim("scope", "platform-session")
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + ttlMs))
+                .signWith(key)
+                .compact();
+    }
+
+    /** 解析桌面客户端平台登录态；非本用途或非法 token 返回 null，成功返回 [username, name]。 */
+    public String[] parsePlatformSessionToken(String token) {
+        try {
+            Claims c = getClaims(token);
+            if (!"platform-session".equals(c.get("scope", String.class))) {
+                return null;
+            }
+            String username = c.getSubject();
+            if (username == null || username.isEmpty()) {
+                return null;
+            }
+            String name = c.get("n", String.class);
+            return new String[]{username, name == null || name.isEmpty() ? username : name};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private Claims getClaims(String token) {
         return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
     }

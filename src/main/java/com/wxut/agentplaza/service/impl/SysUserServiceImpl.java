@@ -25,12 +25,16 @@ public class SysUserServiceImpl implements SysUserService {
     private final PermissionService permissionService;
 
     @Override
-    public PageResult<SysUser> listUsers(String keyword, Integer status, int page, int size) {
+    public PageResult<SysUser> listUsers(String keyword, Integer status, String role, String college, int page, int size) {
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
         if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(w -> w.like(SysUser::getUsername, keyword).or().like(SysUser::getNickname, keyword));
         }
         if (status != null) wrapper.eq(SysUser::getStatus, status);
+        if (role != null && !role.isEmpty()) wrapper.eq(SysUser::getRole, role);
+        // college：数字=按学院ID精确匹配；none=未同步/未分配（college_id 为空）
+        if ("none".equals(college)) wrapper.isNull(SysUser::getCollegeId);
+        else if (college != null && !college.isEmpty()) wrapper.eq(SysUser::getCollegeId, Long.valueOf(college));
         wrapper.orderByDesc(SysUser::getCreatedAt);
         return PageResult.of(userMapper.selectPage(new Page<>(page, size), wrapper));
     }

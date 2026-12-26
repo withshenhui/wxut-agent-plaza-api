@@ -16,7 +16,9 @@ import java.util.Map;
 /**
  * AI 场景分析：学生安全分析 / 学业预警分析 / 心理健康关怀。
  * 与资助分析同款分层（红黄绿灯 = 分档），只读数仓。
- * 安全：观察窗内未归寝次数 + 晚归次数（state='6' 未归；time>=22:30 晚归）。
+ * 安全：观察窗内未归寝次数 + 晚归次数（state='6' 未考勤；晚归 = 在寝刷卡 time>=22:00 或宿管晚归标记 state='3'。
+ * 考勤时间字段不记录门禁后刷卡、最大仅到 22:29:56，故不能用 time>=22:30 判晚归（会恒 0）；
+ * 22:30 关门后的晚归仅宿管 state='3' 标记可见）。
  * 学业：最近完整学期按课程去重后的挂科门数 + 平均分（补考/重修通过不计、缓考不计；进行中学期成绩未出全不纳入）。
  * 心理：多信号组合——未归频次 + 消费骤降（近15天食堂消费 vs 前15天降幅>=60%）。
  */
@@ -94,14 +96,49 @@ public class SceneInsightController {
      * 「兰园B2楼」→「兰园」，与 Java dormRoot 同口径；不在最新快照的学生不参与门禁核销（走读/外住）。
      */
     private static final String DR =
-            " dr AS MATERIALIZED (SELECT xh, substring(trim(jzwmc),'^[^A-Za-z0-9 ]+') AS root FROM usr_gxai.t_zhsg_xskq" +
+            " dr AS MATERIALIZED (SELECT xh, substring(trim(jzwmc), '[一-龥]{2,}') AS root FROM usr_gxai.t_zhsg_xskq" +
             " WHERE date = (SELECT max(date) FROM usr_gxai.t_zhsg_xskq) AND jzwmc IS NOT NULL)";
 
-    /** 未归夜（state='6'，剔除断供日）逐夜行：?1=起 ?2=止 */
+    /**
+     * 在校学生集合（学籍口径，与数据洞察总览「在校生」一致）：t_bzks.sfzx='01' 在校。
+     * 休学/退学/毕业等非在校学生不纳入未归寝预警——长期无归寝刷卡对其属正常状态。
+     */
+    private static final String ENR =
+            " enr AS MATERIALIZED (SELECT DISTINCT xh FROM usr_gxai.t_bzks WHERE dke_op_type <> 'd' AND sfzx = '01')";
+
+    /** 未归夜（state='6'，剔除断供日，仅在校生）逐夜行：?1=起 ?2=止 */
     private static String screenCte(List<String> badDays) {
         return " screen AS MATERIALIZED (SELECT s.xh, s.date::date AS d FROM usr_gxai.t_zhsg_xskq s" +
+                " JOIN enr ON enr.xh = s.xh" +
                 " WHERE s.date >= ? AND s.date < ? AND s.state = '6'" + notInDays(badDays) + ")";
     }
+
+    /**
+     * 请假覆盖夜（学号, 日期）：观察窗内有效请假记录（t_yzsfw_xsqjb，排除软删行）按日期展开。
+     * 与请假日期重叠的未归夜属已准假离校，不能记为未返校。窗口边界为服务端生成的 ISO 日期字面量。
+     */
+    private static String leaveCte(String s, String e) {
+        return " lv AS MATERIALIZED (SELECT DISTINCT q.xh, g::date AS d FROM usr_gxai.t_yzsfw_xsqjb q," +
+                " LATERAL generate_series(q.kssj::date, LEAST(q.jssj::date, q.kssj::date + 400), interval '1 day') AS g" +
+                " WHERE q.dke_op_type <> 'd' AND q.kssj IS NOT NULL AND q.jssj IS NOT NULL" +
+                " AND q.jssj::date >= '" + s + "'::date AND q.kssj::date < '" + e + "'::date)";
+    }
+
+    /**
+     * 未归核验聚合（供安全/心理复用）：原始未归 → 请假核销 → 门禁核销 → 净未归。
+     * leave_nights = state='6' 且当日有请假（准假离校，不计未返校）；
+     * gate_nights  = state='6' 且未请假、但当晚18:00后/次日06:00前刷开本楼进通道机（深夜回楼）；
+     * no_return    = 扣除请假与门禁后的净未归（分档与风险评分均以净未归为准）。
+     * late         = 在寝刷卡 time>=22:00（state='1'，22:00~22:30 压哨归寝）或宿管晚归标记 state='3'（descmc='晚归'）。
+     *                考勤时间字段最大仅到 22:29:56（22:30 关门后不记录刷卡），故不能用 time>=22:30 判晚归（会恒 0）；
+     *                关门后的晚归仅宿管 state='3' 标记可见。请假（state='5'）不计晚归。
+     */
+    private static final String NIGHT_AGG_COLS =
+            " COUNT(*) FILTER (WHERE s.state = '6') AS raw_no_return," +
+            " COUNT(*) FILTER (WHERE s.state = '6' AND lv.xh IS NOT NULL) AS leave_nights," +
+            " COUNT(*) FILTER (WHERE s.state = '6' AND lv.xh IS NULL AND cov.xgh IS NOT NULL) AS gate_nights," +
+            " COUNT(*) FILTER (WHERE s.state = '6' AND lv.xh IS NULL AND cov.xgh IS NULL) AS no_return," +
+            " COUNT(*) FILTER (WHERE s.state = '3' OR (s.state = '1' AND s.time >= '22:00')) AS late";
 
     /**
      * 门禁核销夜集合 (学号, 夜)：该夜 18:00–次日 06:00（北京）刷开过本楼"进"通道机。
@@ -185,14 +222,12 @@ public class SceneInsightController {
         List<String> badDays = badDormDays(jt, s, e);
 
         String base =
-                "WITH" + DR + "," + screenCte(badDays) + "," + COV + ", agg AS MATERIALIZED (" +
-                " SELECT s.xh," +
-                "  COUNT(*) FILTER (WHERE s.state = '6') AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE s.state = '6' AND cov.xgh IS NOT NULL) AS gate_nights," +
-                "  COUNT(*) FILTER (WHERE s.state = '6' AND cov.xgh IS NULL) AS no_return," +
-                "  COUNT(*) FILTER (WHERE s.state <> '6' AND s.time >= '22:30') AS late," +
+                "WITH" + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(s, e) + ", agg AS MATERIALIZED (" +
+                " SELECT s.xh," + NIGHT_AGG_COLS + "," +
                 "  COUNT(*) OVER () AS __active" +
                 " FROM usr_gxai.t_zhsg_xskq s" +
+                " JOIN enr ON enr.xh = s.xh" +
+                " LEFT JOIN lv ON lv.xh = s.xh AND lv.d = s.date::date" +
                 " LEFT JOIN cov ON cov.xgh = s.xh AND cov.d = s.date::date" +
                 " WHERE s.date >= ? AND s.date < ?" + notInDays(badDays) + " GROUP BY s.xh)";
         Map<String, Object> r = new HashMap<>();
@@ -207,20 +242,37 @@ public class SceneInsightController {
                 " COUNT(*) FILTER (WHERE raw_no_return >= 8) AS raw_hi," +
                 " COUNT(*) FILTER (WHERE raw_no_return >= 3 AND raw_no_return <= 7) AS raw_mid," +
                 " COUNT(*) FILTER (WHERE raw_no_return >= 1 AND raw_no_return <= 2) AS raw_watch," +
+                " COALESCE(SUM(raw_no_return), 0) AS raw_total," +
+                " COALESCE(SUM(leave_nights), 0) AS leave_nights," +
                 " COALESCE(SUM(gate_nights), 0) AS gate_nights," +
+                " COALESCE(SUM(no_return), 0) AS net_total," +
+                " COUNT(*) FILTER (WHERE late >= 1) AS late_total," +
+                " COUNT(*) FILTER (WHERE late >= 8) AS late_hi," +
+                " COUNT(*) FILTER (WHERE late >= 3 AND late <= 7) AS late_mid," +
+                " COUNT(*) FILTER (WHERE late >= 1 AND late <= 2) AS late_watch," +
+                " COALESCE(SUM(late), 0) AS late_nights," +
                 " MAX(__active) AS n_active" +
-                " FROM agg WHERE raw_no_return >= 1", s, e, s, e).get(0);
-        // active（窗口内在册学生数）与主聚合同源，直接取，省一次 190 万行扫描
+                " FROM agg", s, e, s, e).get(0);
+        // active（窗口内在校学生数，仅 sfzx='01'）与主聚合同源，直接取，省一次 190 万行扫描
         r.put("active", t.get("n_active"));
         r.put("hi", t.get("n_hi")); r.put("mid", t.get("n_mid")); r.put("watch", t.get("n_watch"));
-        // 门禁核销（2026-12-15）：被判未归但当晚 18:00 后/次日 06:00 前刷开本楼通道机的夜，不再算未归；
-        // gateNights=核销夜数，rawHi/rawMid/rawWatch=核销前档位（口径透明，前端展示前后对比）
-        r.put("gateNights", t.get("gate_nights"));
+        // 口径透明（2026-12-22）：原始未归 → 请假核销（准假离校）→ 门禁核销（深夜回楼）→ 净未归；
+        // 分档均按净未归，rawHi/rawMid/rawWatch 为核销前档位，leaveNights/gateNights 为各类核销夜数
         r.put("rawHi", t.get("raw_hi")); r.put("rawMid", t.get("raw_mid")); r.put("rawWatch", t.get("raw_watch"));
-        // 请假表为 CDC 快照（c/u/d），须排除软删行；此前漏过滤把 1.5 万墓碑行当成"请假中"
+        r.put("rawTotal", t.get("raw_total"));
+        r.put("leaveNights", t.get("leave_nights"));
+        r.put("gateNights", t.get("gate_nights"));
+        r.put("netTotal", t.get("net_total"));
+        // 晚归口径（2026-12-24）：在寝刷卡>=22:00 或宿管晚归标记 state=3；晚归名单独立分档（红>=8/黄3-7/绿1-2）
+        r.put("lateTotal", t.get("late_total")); r.put("lateHi", t.get("late_hi"));
+        r.put("lateMid", t.get("late_mid")); r.put("lateWatch", t.get("late_watch"));
+        r.put("lateNights", t.get("late_nights"));
+        // 请假表为 CDC 快照（c/u/d），须排除软删行；此前漏过滤把 1.5 万墓碑行当成"请假中"；仅统计在校生
         r.put("onLeave", jt.queryForObject(
-                "SELECT COUNT(*) FROM usr_gxai.t_yzsfw_xsqjb WHERE dke_op_type <> 'd' AND kssj <= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD') AND jssj >= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD')", Long.class));
-        r.put("rules", rules("noReturnHi", 8, "noReturnMidLo", 3, "noReturnMidHi", 7, "watchLo", 1, "watchHi", 2));
+                "SELECT COUNT(*) FROM usr_gxai.t_yzsfw_xsqjb q WHERE q.dke_op_type <> 'd' AND q.kssj <= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD') AND q.jssj >= TO_CHAR(CURRENT_DATE,'YYYY-MM-DD')"
+                + " AND EXISTS (SELECT 1 FROM usr_gxai.t_bzks b WHERE b.xh = q.xh AND b.dke_op_type <> 'd' AND b.sfzx = '01')", Long.class));
+        r.put("rules", rules("noReturnHi", 8, "noReturnMidLo", 3, "noReturnMidHi", 7, "watchLo", 1, "watchHi", 2,
+                "lateHi", 8, "lateMidLo", 3, "lateMidHi", 7, "lateWatchLo", 1, "lateWatchHi", 2, "lateTime", "22:00"));
         return Result.success(r);
     }
 
@@ -234,34 +286,32 @@ public class SceneInsightController {
         String s = start.format(D), e = end.plusDays(1).format(D);
         List<String> badDays = badDormDays(jt, s, e);
         return Result.success(trim(jt.queryForList(
-                "WITH " + D_MAP + "," + DR + "," + screenCte(badDays) + "," + COV + ", agg AS MATERIALIZED (" +
-                " SELECT s.xh," +
-                "  COUNT(*) FILTER (WHERE s.state = '6') AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE s.state = '6' AND cov.xgh IS NULL) AS no_return," +
-                "  COUNT(*) FILTER (WHERE s.state <> '6' AND s.time >= '22:30') AS late" +
-                " FROM usr_gxai.t_zhsg_xskq s" +
-                " LEFT JOIN cov ON cov.xgh = s.xh AND cov.d = s.date::date" +
-                " WHERE s.date >= ? AND s.date < ?" + notInDays(badDays) + " GROUP BY s.xh)" +
+                "WITH " + D_MAP + "," + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(s, e) + ", agg AS MATERIALIZED (" +
+                " SELECT b.xh, COUNT(*) AS raw_no_return," +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NULL) AS no_return" +
+                " FROM screen b LEFT JOIN lv ON lv.xh = b.xh AND lv.d = b.d" +
+                " LEFT JOIN cov ON cov.xgh = b.xh AND cov.d = b.d GROUP BY b.xh)" +
                 " SELECT d.yxmc AS n," +
                 "  COUNT(*) FILTER (WHERE a.no_return >= 8) AS hi," +
                 "  COUNT(*) FILTER (WHERE a.no_return >= 3 AND a.no_return <= 7) AS mid," +
                 "  COUNT(*) FILTER (WHERE a.no_return >= 1 AND a.no_return <= 2) AS watch" +
                 " FROM agg a JOIN d ON d.xh = a.xh WHERE a.no_return >= 1" +
-                " GROUP BY d.yxmc ORDER BY d.yxmc", s, e, s, e), auth));
+                " GROUP BY d.yxmc ORDER BY d.yxmc", s, e), auth));
     }
 
     @GetMapping("/safety/students")
     @Operation(summary = "安全 名单")
     public Result<Map<String, Object>> safetyStudents(Authentication auth, @RequestParam(defaultValue = "30") int windowDays,
             @RequestParam(required = false) String level, @RequestParam(required = false) String college,
-            @RequestParam(required = false) String q, @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(required = false) String q, @RequestParam(required = false) String list,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int size) {
         gate(auth, "safety");
         college = scoped(auth, college);
         JdbcTemplate jt = jt();
         LocalDate end = latestDormDate(jt);
         LocalDate start = end.minusDays(windowDays);
         String s = start.format(D), e = end.plusDays(1).format(D);
-        return Result.success(studentsCommon(jt, "safety", s, e, level, college, q, page, size));
+        return Result.success(studentsCommon(jt, "safety", s, e, level, college, q, list, page, size));
     }
 
     /* ================= 学业预警分析 ================= */
@@ -323,6 +373,56 @@ public class SceneInsightController {
         return Result.success(r);
     }
 
+    /**
+     * AI 办事取数（教师提问时按需调用）：按提问者权限与数据范围返回学业预警概况，口径与工作台一致。
+     * 无 insight.academic 权限 / 数据范围为「无」/ 未关联学院 → 返回 null（不向无权限者暴露数据）。
+     */
+    public Map<String, Object> academicOverviewForUser(Long userId) {
+        if (userId == null) return null;
+        try {
+            if (!permissionService.has(userId, "insight.academic")) return null;
+            Map<String, Object> sc = permissionService.scope(userId);
+            String scope = String.valueOf(sc.get("scope"));
+            if ("none".equals(scope)) return null;
+            String college = null;
+            if ("college".equals(scope)) {
+                Object cn = sc.get("collegeName");
+                college = cn == null ? "" : String.valueOf(cn);
+                if (college.isEmpty()) return null;
+            }
+            JdbcTemplate jt = jt();
+            String term = latestTerm(jt);
+            Map<String, Object> r = new HashMap<>();
+            r.put("dataDate", term);
+            Map<String, Object> t;
+            if (college == null) {
+                t = jt.queryForList(
+                        "WITH " + academicAggCte() +
+                        " SELECT COUNT(*) AS n_total," +
+                        " COUNT(*) FILTER (WHERE fail_cnt >= 3) AS n_hi," +
+                        " COUNT(*) FILTER (WHERE fail_cnt = 2) AS n_mid," +
+                        " COUNT(*) FILTER (WHERE fail_cnt = 1 AND avg_score < 65) AS n_watch FROM g", term).get(0);
+                r.put("scope", "全校");
+            } else {
+                t = jt.queryForList(
+                        "WITH " + D_MAP + ", " + academicAggCte() +
+                        " SELECT COUNT(*) AS n_total," +
+                        " COUNT(*) FILTER (WHERE g.fail_cnt >= 3) AS n_hi," +
+                        " COUNT(*) FILTER (WHERE g.fail_cnt = 2) AS n_mid," +
+                        " COUNT(*) FILTER (WHERE g.fail_cnt = 1 AND g.avg_score < 65) AS n_watch" +
+                        " FROM g JOIN d ON d.xh = g.xgh WHERE d.yxmc = ?", term, college).get(0);
+                r.put("scope", college);
+            }
+            r.put("hi", t.get("n_hi"));
+            r.put("mid", t.get("n_mid"));
+            r.put("watch", t.get("n_watch"));
+            r.put("eligible", t.get("n_total"));
+            return r;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @GetMapping("/academic/colleges")
     @Operation(summary = "学业 学院分布")
     public Result<List<Map<String, Object>>> academicColleges(Authentication auth) {
@@ -348,7 +448,7 @@ public class SceneInsightController {
         college = scoped(auth, college);
         JdbcTemplate jt = jt();
         String term = latestTerm(jt);
-        return Result.success(studentsCommon(jt, "academic", term, null, level, college, q, page, size));
+        return Result.success(studentsCommon(jt, "academic", term, null, level, college, q, null, page, size));
     }
 
     /* ================= 心理健康关怀 ================= */
@@ -370,27 +470,39 @@ public class SceneInsightController {
         r.put("range", half1s + " ~ " + cEnd.format(D));
         r.put("dataDate", cEnd.format(D));
         String sig =
-                "WITH " + D_MAP + "," + DR + "," + screenCte(badDays) + "," + COV + "," +
+                "WITH " + D_MAP + "," + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(ds, de) + "," +
                 C12 +
                 " nr AS MATERIALIZED (SELECT b.xh AS xgh, COUNT(*) AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NOT NULL) AS leave_nights," +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NOT NULL) AS gate_nights," +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  LEFT JOIN lv ON lv.xh = b.xh AND lv.d = b.d" +
                 "  LEFT JOIN cov ON cov.xgh = b.xh AND cov.d = b.d GROUP BY b.xh)," +
                 " sig AS MATERIALIZED (SELECT COALESCE(c1.xgh, c2.xgh, nr.xgh) AS xgh," +
                 "  CASE WHEN c1.s1 > 0 THEN ROUND((c1.s1 - COALESCE(c2.s2,0)) / c1.s1 * 100) ELSE 0 END AS drop_pct," +
-                "  COALESCE(nr.no_return, 0) AS no_return, COALESCE(nr.raw_no_return, 0) AS raw_no_return FROM (c1 FULL JOIN c2 ON c1.xgh = c2.xgh)" +
+                "  COALESCE(nr.no_return, 0) AS no_return, COALESCE(nr.raw_no_return, 0) AS raw_no_return," +
+                "  COALESCE(nr.leave_nights, 0) AS leave_nights, COALESCE(nr.gate_nights, 0) AS gate_nights" +
+                "  FROM (c1 FULL JOIN c2 ON c1.xgh = c2.xgh)" +
                 "  FULL JOIN nr ON nr.xgh = COALESCE(c1.xgh, c2.xgh)" +
-                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6)";
-        r.put("active", jt.queryForObject("SELECT COUNT(DISTINCT c.xgh) FROM usr_gxai.t_ykt_jkb c WHERE " + BJ_WIN, Long.class, half1s, e));
+                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6 AND c1.xgh IN (SELECT xh FROM enr))";
+        // 活跃消费人数仅统计在校生（休学/毕业等消费归零不构成心理信号）
+        r.put("active", jt.queryForObject(
+                "SELECT COUNT(DISTINCT c.xgh) FROM usr_gxai.t_ykt_jkb c" +
+                " JOIN usr_gxai.t_bzks b ON b.xh = c.xgh AND b.dke_op_type <> 'd' AND b.sfzx = '01' WHERE " + BJ_WIN, Long.class, half1s, e));
         Map<String, Object> t = jt.queryForList(sig +
                 " SELECT COUNT(*) AS n_total," +
                 " COUNT(*) FILTER (WHERE drop_pct >= 60 AND no_return >= 3) AS n_hi," +
                 " COUNT(*) FILTER (WHERE drop_pct >= 60 AND no_return < 3) AS n_mid," +
                 " COUNT(*) FILTER (WHERE drop_pct >= 40 AND drop_pct < 60) AS n_watch," +
-                " COALESCE(SUM(raw_no_return - no_return), 0) AS gate_nights FROM sig JOIN d ON d.xh = sig.xgh",
+                " COALESCE(SUM(raw_no_return - no_return), 0) AS verified_nights," +
+                " COALESCE(SUM(leave_nights), 0) AS leave_nights," +
+                " COALESCE(SUM(gate_nights), 0) AS gate_nights FROM sig JOIN d ON d.xh = sig.xgh",
                 ds, de, half1s, half1e, half2s, e).get(0);
         r.put("hi", t.get("n_hi")); r.put("mid", t.get("n_mid")); r.put("watch", t.get("n_watch"));
         r.put("eligible", t.get("n_total"));
-        // 门禁核销：未归已扣"深夜刷开本楼通道机"的夜（口径与安全分析一致）
+        // 核销口径（2026-12-22）：未归先扣请假（准假离校），再扣"深夜刷开本楼通道机"（与安全分析一致）
+        r.put("verifyNights", t.get("verified_nights"));
+        r.put("leaveNights", t.get("leave_nights"));
         r.put("gateNights", t.get("gate_nights"));
         r.put("excludedDays", badDays);
         r.put("rules", rules("dropHi", 60, "dropMidLo", 40, "noReturnHi", 3));
@@ -409,16 +521,17 @@ public class SceneInsightController {
         String ds = dEnd.minusDays(29).format(D), de = dEnd.plusDays(1).format(D);
         List<String> badDays = badDormDays(jt, ds, de);
         return Result.success(trim(jt.queryForList(
-                "WITH " + D_MAP + "," + DR + "," + screenCte(badDays) + "," + COV + "," +
+                "WITH " + D_MAP + "," + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(ds, de) + "," +
                 C12 +
                 " nr AS MATERIALIZED (SELECT b.xh AS xgh, COUNT(*) AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  LEFT JOIN lv ON lv.xh = b.xh AND lv.d = b.d" +
                 "  LEFT JOIN cov ON cov.xgh = b.xh AND cov.d = b.d GROUP BY b.xh)," +
                 " sig AS MATERIALIZED (SELECT COALESCE(c1.xgh, c2.xgh, nr.xgh) AS xgh," +
                 "  CASE WHEN c1.s1 > 0 THEN ROUND((c1.s1 - COALESCE(c2.s2,0)) / c1.s1 * 100) ELSE 0 END AS drop_pct," +
                 "  COALESCE(nr.no_return, 0) AS no_return FROM (c1 FULL JOIN c2 ON c1.xgh = c2.xgh)" +
                 "  FULL JOIN nr ON nr.xgh = COALESCE(c1.xgh, c2.xgh)" +
-                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6)" +
+                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6 AND c1.xgh IN (SELECT xh FROM enr))" +
                 " SELECT d.yxmc AS n," +
                 "  COUNT(*) FILTER (WHERE sig.drop_pct >= 60 AND sig.no_return >= 3) AS hi," +
                 "  COUNT(*) FILTER (WHERE sig.drop_pct >= 60 AND sig.no_return < 3) AS mid," +
@@ -543,15 +656,17 @@ public class SceneInsightController {
                 + "若同期食堂消费显示白天仍在校，应优先核实是否走宿、外住或实习，而非直接判定失联或违纪。\n";
     }
 
-    /** 楼名取中文前缀（如「兰园B2楼」→「兰园」），用于匹配通道机名称。 */
+    /** 楼名取第一段连续中文（如「兰园B2楼」→「兰园」、「O2桃园」→「桃园」），用于匹配通道机名称；与 SQL dr.root 同口径。 */
     static String dormRoot(String dormLabel) {
         if (dormLabel == null) return null;
-        StringBuilder b = new StringBuilder();
-        for (int i = 0; i < dormLabel.length(); i++) {
-            char ch = dormLabel.charAt(i);
-            if (Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN) b.append(ch); else break;
+        int i = 0, n = dormLabel.length();
+        while (i < n) {
+            int st = i;
+            while (i < n && Character.UnicodeScript.of(dormLabel.charAt(i)) == Character.UnicodeScript.HAN) i++;
+            if (i - st >= 2) return dormLabel.substring(st, i);
+            if (i == st) i++;
         }
-        return b.length() >= 2 ? b.toString() : null;
+        return null;
     }
 
     /** 单夜是否有"深夜回楼"门禁证据：当晚 ≥18:00 或次日 <06:00 刷开本楼"进"通道机。 */
@@ -617,16 +732,32 @@ public class SceneInsightController {
      * 按维度返回差异化核验数据：safety/mental=未归明细+请假交叉；academic=单科成绩明细；
      * funding/mental=食堂消费趋势（判断消费变化是行为骤变还是长期习惯）。
      */
+    /** 按详情视图校验对应洞察场景权限（scene=旧版综合视图，需四场景全开）。 */
+    private void assertViewPerm(Long uid, String view) {
+        String v = view == null || view.trim().isEmpty() ? "scene" : view.trim();
+        if ("scene".equals(v)) {
+            for (String k : new String[]{"insight.safety", "insight.mental", "insight.academic", "insight.funding"}) {
+                if (!permissionService.has(uid, k)) {
+                    throw new com.wxut.agentplaza.exception.BusinessException(403, "无权使用该功能，如需开通请联系管理员");
+                }
+            }
+            return;
+        }
+        if (!"funding".equals(v) && !"safety".equals(v) && !"academic".equals(v) && !"mental".equals(v)) {
+            throw new com.wxut.agentplaza.exception.BusinessException(403, "无权使用该功能，如需开通请联系管理员");
+        }
+        if (!permissionService.has(uid, "insight." + v)) {
+            throw new com.wxut.agentplaza.exception.BusinessException(403, "无权使用该功能，如需开通请联系管理员");
+        }
+    }
+
     @GetMapping("/detail")
     @Operation(summary = "学生详情：档案 + 维度核验数据")
     public Result<Map<String, Object>> detail(Authentication auth, @RequestParam String studentId,
             @RequestParam(defaultValue = "30") int windowDays,
             @RequestParam(required = false, defaultValue = "scene") String view) {
         Long uid = (Long) auth.getPrincipal();
-        if (!permissionService.has(uid, "insight.safety") && !permissionService.has(uid, "insight.mental")
-                && !permissionService.has(uid, "insight.academic") && !permissionService.has(uid, "insight.funding")) {
-            throw new com.wxut.agentplaza.exception.BusinessException(403, "无权使用该功能，如需开通请联系管理员");
-        }
+        assertViewPerm(uid, view);
         JdbcTemplate jt = jt();
         String only = scoped(auth, null);
         if (only != null) {
@@ -661,6 +792,22 @@ public class SceneInsightController {
             String cs = nz(row.get("csrq")); if (!cs.isEmpty() && !"1900-01-01".equals(cs)) p.put("cs", cs);
             if (!p.isEmpty()) r.put("profile", p);
         }
+        /* 在校状态（学籍口径，与预警名单筛选一致）：sfzx='01' 在校；休学/入伍/退学/毕业等非在校不纳入未归寝预警。
+           enrollDetail 只输出可读状态（不暴露 sfzx/xjzt/xsdqzt 字段码值）。 */
+        List<Map<String, Object>> es = jt.queryForList(
+                "SELECT b.sfzx, x.xjzt, x.xsdqzt, x.zxzt FROM usr_gxai.t_bzks b" +
+                " LEFT JOIN usr_gxai.t_bzks_xjxx x ON x.xsbh = b.xh AND x.dke_op_type <> 'd'" +
+                " WHERE b.xh = ? AND b.dke_op_type <> 'd' LIMIT 1", studentId);
+        {
+            Map<String, Object> er = es.isEmpty() ? null : es.get(0);
+            String sfzx = er == null ? "" : nz(er.get("sfzx"));
+            r.put("enroll", "01".equals(sfzx) ? "在校" : ("02".equals(sfzx) ? "非在校" : "未登记"));
+            if (er != null) {
+                if (!sfzx.isEmpty()) r.put("enrollCode", sfzx);
+                String note = enrollReadable(sfzx, nz(er.get("xjzt")), nz(er.get("xsdqzt")));
+                if (note != null && !note.isEmpty()) r.put("enrollDetail", note);
+            }
+        }
         /* 宿舍信息（宿管最新日） */
         LocalDate dMax = latestDormDate(jt);
         List<Map<String, Object>> dorm = jt.queryForList(
@@ -683,7 +830,7 @@ public class SceneInsightController {
             List<Map<String, Object>> nights = jt.queryForList(
                     "SELECT date, time, state FROM usr_gxai.t_zhsg_xskq s" +
                     " WHERE s.xh = ? AND s.date >= ? AND s.date < ?" + notInDays(badDays) +
-                    " AND (s.state = '6' OR (s.state <> '6' AND s.time >= '22:30'))" +
+                    " AND (s.state IN ('6', '3') OR (s.state = '1' AND s.time >= '22:00'))" +
                     " ORDER BY s.date DESC", studentId, ds, de);
             List<Map<String, Object>> leaves = jt.queryForList(
                     "SELECT kssj::date AS start_date, jssj::date AS end_date, qjlx, left(wcsy, 30) AS reason" +
@@ -701,7 +848,10 @@ public class SceneInsightController {
             for (Map<String, Object> n : nights) {
                 String d = String.valueOf(n.get("date"));
                 boolean onLeave = leaveDays.contains(d.length() > 10 ? d.substring(0, 10) : d);
-                if (onLeave) matched++; else unmatched++;
+                Object stt = n.get("state");
+                boolean isNoReturn = stt == null || "6".equals(String.valueOf(stt));
+                // 请假核销只统计"未归夜"（state=6）：晚归行虽可能落在请假日期内，不进入未归核销口径
+                if (isNoReturn) { if (onLeave) matched++; else unmatched++; }
                 Map<String, Object> row = new HashMap<>(n);
                 row.put("onLeave", onLeave);
                 rowsOut.add(row);
@@ -714,23 +864,24 @@ public class SceneInsightController {
             try {
                 String dormLabel = (String) r.get("dorm");
                 String root = dormRoot(dormLabel);
-                String gateSql = "SELECT to_char(czrq + interval '8 hour', 'YYYY-MM-DD') AS d," +
-                        " to_char(czrq + interval '8 hour', 'HH24:MI:SS') AS t, zdmc" +
-                        " FROM usr_gxai.t_ykt_kqmj WHERE xgh = ? AND dke_op_type <> 'd'" +
-                        " AND (czrq + interval '8 hour') >= ?::timestamp AND (czrq + interval '8 hour') < ?::timestamp";
-                List<Map<String, Object>> gates = jt.queryForList(gateSql, studentId, ds + " 00:00", dEnd.plusDays(2).format(D) + " 00:00");
                 Map<String, java.util.List<String>> entries = new HashMap<>();
                 int gateCount = 0;
-                for (Map<String, Object> g : gates) {
-                    String zd = nz(g.get("zdmc"));
-                    if (zd.isEmpty() || !zd.contains("进")) continue;
-                    if (root != null && !zd.startsWith(root)) continue;
-                    String d = String.valueOf(g.get("d"));
-                    entries.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(String.valueOf(g.get("t")));
-                    gateCount++;
+                if (root != null) {
+                    String gateSql = "SELECT to_char(czrq + interval '8 hour', 'YYYY-MM-DD') AS d," +
+                            " to_char(czrq + interval '8 hour', 'HH24:MI:SS') AS t, zdmc" +
+                            " FROM usr_gxai.t_ykt_kqmj WHERE xgh = ? AND dke_op_type <> 'd'" +
+                            " AND (czrq + interval '8 hour') >= ?::timestamp AND (czrq + interval '8 hour') < ?::timestamp";
+                    List<Map<String, Object>> gates = jt.queryForList(gateSql, studentId, ds + " 00:00", dEnd.plusDays(2).format(D) + " 00:00");
+                    for (Map<String, Object> g : gates) {
+                        String zd = nz(g.get("zdmc"));
+                        if (zd.isEmpty() || !zd.contains("进") || !zd.startsWith(root)) continue;
+                        String d = String.valueOf(g.get("d"));
+                        entries.computeIfAbsent(d, k -> new java.util.ArrayList<>()).add(String.valueOf(g.get("t")));
+                        gateCount++;
+                    }
                 }
                 r.put("gateEntries", gateCount);
-                // 逐夜打"门禁核销"标记（核销夜数 = 未归夜中当晚18:00后/次日06:00前进本楼的夜）
+                // 逐夜打"门禁核销"标记（核销夜数 = 未归夜中当晚18:00后/次日06:00前进本楼的夜）；无宿舍楼归属者不核销
                 r.put("lateReturnNights", markGateCovered(rowsOut, entries));
             } catch (Exception ignore) {
                 // 门禁核验失败不影响详情主链路
@@ -887,10 +1038,7 @@ public class SceneInsightController {
         // 关闭nginx对该响应的缓冲，保证SSE增量不被攒到结束一次性下发
         response.setHeader("X-Accel-Buffering", "no");
         Long uid = (Long) auth.getPrincipal();
-        if (!permissionService.has(uid, "insight.safety") && !permissionService.has(uid, "insight.mental")
-                && !permissionService.has(uid, "insight.academic") && !permissionService.has(uid, "insight.funding")) {
-            throw new com.wxut.agentplaza.exception.BusinessException(403, "无权使用该功能，如需开通请联系管理员");
-        }
+        assertViewPerm(uid, view);
         JdbcTemplate jt = jt();
         String only = scoped(auth, null);
         if (only != null) {
@@ -948,17 +1096,67 @@ public class SceneInsightController {
         return emitter;
     }
 
+    /** 学籍状态码转可读文案：按教育部 JY/T 1001-2012 表54「学生当前状态代码」映射全部码值；
+     *  16 应征入伍、17 退学（学籍注销）为校本地扩展码（数仓无字典表，已用请假事由与异动批次核实）。 */
+    static String enrollReadable(String sfzx, String xjzt, String xsdqzt) {
+        if ("01".equals(sfzx)) return "在读";
+        if (xsdqzt == null || xsdqzt.isEmpty()) return null;
+        switch (xsdqzt) {
+            case "01": return "在读";
+            case "02": return "休学";
+            case "03": return "退学";
+            case "04": return "停学";
+            case "05": return "复学";
+            case "06": return "流失";
+            case "07": return "毕业";
+            case "08": return "结业";
+            case "09": return "肄业";
+            case "10": return "转学（转出）";
+            case "11": return "死亡";
+            case "12": return "保留入学资格";
+            case "13": return "公派出国";
+            case "14": return "开除";
+            case "15": return "下落不明";
+            case "16": return "应征入伍";
+            case "17": return "退学（学籍注销）";
+            case "99": return "其他";
+            default: return null;
+        }
+    }
+
     private String aiContext(Map<String, Object> d, int win, int safePct, String safeLevel, String view) {
         StringBuilder sb = new StringBuilder();
         if (!"funding".equals(view)) {
+            // 在校状态（学籍口径）：安全/心理分析的前提，休学/保留学籍等非在校学生的未归记录不作失联依据
+            Object enroll = d.get("enroll");
+            if (enroll != null) {
+                String ed = nz(d.get("enrollDetail"));
+                sb.append("在校状态：").append(String.valueOf(enroll)).append(ed.isEmpty() ? "" : "（" + ed + "）").append("。");
+                if (!"在校".equals(String.valueOf(enroll))) {
+                    sb.append("该生当前非在校（如休学/保留学籍/退学/毕业等），未归寝记录不作为未返校或失联依据，应先核对学籍异动材料；学籍已异动者不应按预警对象处理。");
+                }
+                sb.append("\n");
+            }
             // 安全/学业/心理视图：夜归/成绩/共餐等视图化上下文
             List<Map<String, Object>> nights = (List<Map<String, Object>>) d.get("nights");
             if (nights != null && !nights.isEmpty()) {
-                sb.append("观察窗内晚归/未归 ").append(nights.size()).append(" 次，其中已请假对应 ")
-                  .append(d.get("matched")).append(" 次、未请假 ").append(d.get("unmatched")).append(" 次，明细（最多8条）：");
+                int raw = d.get("noReturnRaw") instanceof Number ? ((Number) d.get("noReturnRaw")).intValue() : 0;
+                int matched = d.get("matched") instanceof Number ? ((Number) d.get("matched")).intValue() : 0;
+                int gate = d.get("lateReturnNights") instanceof Number ? ((Number) d.get("lateReturnNights")).intValue() : 0;
+                int net = d.get("noReturnNet") instanceof Number ? ((Number) d.get("noReturnNet")).intValue() : 0;
+                int late = Math.max(0, nights.size() - raw);
+                sb.append("观察窗内宿管夜归核验：原始未归 ").append(raw).append(" 夜（state=6 无归寝刷卡）→ 请假核销 ").append(matched)
+                  .append(" 夜（与有效请假日期重叠，属准假离校，不计未返校）→ 门禁核销 ").append(gate)
+                  .append(" 夜（当晚18:00后/次日06:00前刷开本楼通道机）→ 净未归 ").append(net)
+                  .append(" 夜；另有晚归（22:00后归寝刷卡或宿管晚归标记 state=3）").append(late).append(" 次。明细（最多8条）：");
                 for (int i = 0; i < Math.min(nights.size(), 8); i++) {
                     Map<String, Object> n = nights.get(i);
-                    sb.append(String.valueOf(n.get("date"))).append(Boolean.TRUE.equals(n.get("onLeave")) ? "(已请假)" : "(未请假)").append("；");
+                    String st = n.get("state") == null ? "6" : String.valueOf(n.get("state"));
+                    String lateTag = "1".equals(st) ? "(晚归" + nz(n.get("time")).substring(0, Math.min(5, nz(n.get("time")).length())) + ")" : "(晚归·宿管标记)";
+                    String tag = Boolean.TRUE.equals(n.get("onLeave")) ? "(已请假)"
+                            : Boolean.TRUE.equals(n.get("gateCovered")) ? "(门禁核销)"
+                            : ("6".equals(st) ? "(净未归)" : lateTag);
+                    sb.append(String.valueOf(n.get("date"))).append(tag).append("；");
                 }
                 sb.append("\n");
                 String backdrop = leaveBackdropText((Map<String, Object>) d.get("recentLeave"));
@@ -966,13 +1164,8 @@ public class SceneInsightController {
                 sb.append(dormCaveatText());
                 java.util.List<String> badDays = (java.util.List<String>) d.get("excludedDays");
                 sb.append(dormAnomalyNote(badDays));
-                Object lrn = d.get("lateReturnNights");
-                if (lrn instanceof Number && ((Number) lrn).intValue() > 0) {
-                    Object net = d.get("noReturnNet");
-                    sb.append("门禁核验：上述未归夜中有 ").append(((Number) lrn).intValue())
-                      .append(" 夜在当晚 18:00 后或次日 06:00 前有本楼通道机进楼记录（归寝判定按夜间截止时间，凌晨回楼会被记为未归），已核销；")
-                      .append("该生净未归 ").append(net == null ? "?" : net).append(" 夜（已扣请假对应 ")
-                      .append(d.get("matched")).append(" 夜与门禁核销夜），应先核实深夜去向与在寝情况。\n");
+                if (net > 0) {
+                    sb.append("净未归 ").append(net).append(" 夜（已扣请假与门禁核销）为需重点核实项，请结合消费、共餐与请假记录核实是否走宿/外住/实习等情况。\n");
                 }
             }
             List<Map<String, Object>> scores = (List<Map<String, Object>>) d.get("scores");
@@ -1062,28 +1255,35 @@ public class SceneInsightController {
     /* ---------- 共用 students 实现 ---------- */
 
     private Map<String, Object> studentsCommon(JdbcTemplate jt, String scene, String p1, String p2,
-            String level, String college, String q, int page, int size) {
+            String level, String college, String q, String list, int page, int size) {
         if ("academic".equals(scene)) return academicStudentsImpl(jt, p1, level, college, q, page, size);
-        return safetyStudentsImpl(jt, p1, p2, level, college, q, page, size);
+        return safetyStudentsImpl(jt, p1, p2, level, college, q, list, page, size);
     }
 
     private Map<String, Object> safetyStudentsImpl(JdbcTemplate jt, String s, String e,
-            String level, String college, String q, int page, int size) {
+            String level, String college, String q, String list, int page, int size) {
         List<String> badDays = badDormDays(jt, s, e);
+        // list=late：晚归名单视图——准入 late>=1，档位按晚归次数（红>=8/黄3-7/绿1-2），排序晚归优先；
+        // 字段语义不变（m1=净未归 m2=晚归），前端晚归 Tab 交换展示列。默认视图准入净未归>=1。
+        boolean lateView = "late".equals(list);
+        String levelCase = lateView
+                ? "  CASE WHEN late >= 8 THEN 'hi' WHEN late >= 3 THEN 'mid' ELSE 'watch' END AS level"
+                : "  CASE WHEN no_return >= 8 THEN 'hi'" +
+                  "       WHEN no_return >= 3 THEN 'mid' ELSE 'watch' END AS level";
+        String admission = lateView ? "late >= 1" : "no_return >= 1";
+        String risk = lateView ? "(late * 2 + no_return)" : "(no_return * 2 + late)";
         String sig =
-                "WITH" + DR + "," + screenCte(badDays) + "," + COV + ", agg AS MATERIALIZED (" +
-                " SELECT s.xh AS xgh, COUNT(*) FILTER (WHERE s.state = '6') AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE s.state = '6' AND cov.xgh IS NULL) AS no_return," +
-                "  COUNT(*) FILTER (WHERE s.state <> '6' AND s.time >= '22:30') AS late" +
+                "WITH" + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(s, e) + ", agg AS MATERIALIZED (" +
+                " SELECT s.xh AS xgh," + NIGHT_AGG_COLS +
                 " FROM usr_gxai.t_zhsg_xskq s" +
+                " JOIN enr ON enr.xh = s.xh" +
+                " LEFT JOIN lv ON lv.xh = s.xh AND lv.d = s.date::date" +
                 " LEFT JOIN cov ON cov.xgh = s.xh AND cov.d = s.date::date" +
                 " WHERE s.date >= ? AND s.date < ?" + notInDays(badDays) + " GROUP BY s.xh)," +
-                " sig AS (SELECT agg.*, d.xsxm AS name, d.yxmc AS college, d.njmc AS grade," +
-                "  CASE WHEN no_return >= 8 THEN 'hi'" +
-                "       WHEN no_return >= 3 THEN 'mid' ELSE 'watch' END AS level" +
-                " FROM agg JOIN " + D_INLINE + " ON d.xh = agg.xgh WHERE no_return >= 1)";
+                " sig AS (SELECT agg.*, d.xsxm AS name, d.yxmc AS college, d.njmc AS grade," + levelCase +
+                " FROM agg JOIN " + D_INLINE + " ON d.xh = agg.xgh WHERE " + admission + ")";
         return queryStudents(jt, sig, new Object[]{s, e, s, e}, level, college, q, page, size,
-                "xgh AS id, name, college, grade, level, no_return AS m1, late AS m2, raw_no_return AS m_raw, (no_return * 2 + late) AS risk_score, (no_return + late) AS score");
+                "xgh AS id, name, college, grade, level, no_return AS m1, late AS m2, raw_no_return AS m_raw, leave_nights AS m_leave, gate_nights AS m_gate, " + risk + " AS risk_score, (no_return + late) AS score");
     }
 
     private Map<String, Object> academicStudentsImpl(JdbcTemplate jt, String term,
@@ -1101,20 +1301,24 @@ public class SceneInsightController {
             String level, String college, String q, int page, int size) {
         List<String> badDays = badDormDays(jt, ds, de);
         String sig =
-                "WITH" + DR + "," + screenCte(badDays) + "," + COV + "," +
+                "WITH" + DR + "," + ENR + "," + screenCte(badDays) + "," + COV + "," + leaveCte(ds, de) + "," +
                 C12 +
                 " nr AS MATERIALIZED (SELECT b.xh AS xgh, COUNT(*) AS raw_no_return," +
-                "  COUNT(*) FILTER (WHERE cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NOT NULL) AS leave_nights," +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NOT NULL) AS gate_nights," +
+                "  COUNT(*) FILTER (WHERE lv.xh IS NULL AND cov.xgh IS NULL) AS no_return FROM screen b" +
+                "  LEFT JOIN lv ON lv.xh = b.xh AND lv.d = b.d" +
                 "  LEFT JOIN cov ON cov.xgh = b.xh AND cov.d = b.d GROUP BY b.xh)," +
                 " keys AS MATERIALIZED (SELECT COALESCE(c1.xgh, c2.xgh, nr.xgh) AS xgh," +
                 "  CASE WHEN c1.s1 > 0 THEN ROUND((c1.s1 - COALESCE(c2.s2,0)) / c1.s1 * 100) ELSE 0 END AS drop_pct," +
                 "  COALESCE(nr.no_return,0) AS no_return, COALESCE(nr.raw_no_return,0) AS raw_no_return," +
+                "  COALESCE(nr.leave_nights,0) AS leave_nights, COALESCE(nr.gate_nights,0) AS gate_nights," +
                 "  CASE WHEN (CASE WHEN c1.s1 > 0 THEN ROUND((c1.s1 - COALESCE(c2.s2,0)) / c1.s1 * 100) ELSE 0 END) >= 60 AND COALESCE(nr.no_return,0) >= 3 THEN 'hi'" +
                 "       WHEN (CASE WHEN c1.s1 > 0 THEN ROUND((c1.s1 - COALESCE(c2.s2,0)) / c1.s1 * 100) ELSE 0 END) >= 60 THEN 'mid'" +
                 "       ELSE 'watch' END AS level" +
                 " FROM (c1 FULL JOIN c2 ON c1.xgh = c2.xgh) FULL JOIN nr ON nr.xgh = COALESCE(c1.xgh, c2.xgh)" +
-                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6)," +
-                " sig AS MATERIALIZED (SELECT k.xgh, k.drop_pct, k.no_return, k.raw_no_return, k.level, d.xsxm AS name, d.yxmc AS college, d.njmc AS grade" +
+                "  WHERE c1.s1 > 0 AND COALESCE(c2.s2,0) < c1.s1 * 0.6 AND c1.xgh IN (SELECT xh FROM enr))," +
+                " sig AS MATERIALIZED (SELECT k.xgh, k.drop_pct, k.no_return, k.raw_no_return, k.leave_nights, k.gate_nights, k.level, d.xsxm AS name, d.yxmc AS college, d.njmc AS grade" +
                 " FROM keys k JOIN " + D_INLINE + " ON d.xh = k.xgh)";
         // 6 参数特殊处理：手动拼
         String tierFilter = tierFilter(level);
@@ -1129,7 +1333,7 @@ public class SceneInsightController {
         // 合并 count+分页：同一重聚合 sig 只跑一次（COUNT(*) OVER() 顺带取总数）；末尾补 id 保证同分翻页稳定。
         Object[] params = new Object[]{ds, de, h1s, h1e, h2s, e};
         List<Map<String, Object>> rows = jt.queryForList(
-                sig + " SELECT * FROM (SELECT xgh AS id, name, college, grade, level, drop_pct AS m1, no_return AS m2, raw_no_return AS m_raw, (drop_pct + no_return * 10) AS score, (drop_pct + no_return * 10) AS risk_score, COUNT(*) OVER() AS __total FROM sig" +
+                sig + " SELECT * FROM (SELECT xgh AS id, name, college, grade, level, drop_pct AS m1, no_return AS m2, raw_no_return AS m_raw, leave_nights AS m_leave, gate_nights AS m_gate, (drop_pct + no_return * 10) AS score, (drop_pct + no_return * 10) AS risk_score, COUNT(*) OVER() AS __total FROM sig" +
                 outer + ") ranked ORDER BY CASE level WHEN 'hi' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END, risk_score DESC, id LIMIT " + size + " OFFSET " + offset, params);
         long total;
         if (!rows.isEmpty()) {

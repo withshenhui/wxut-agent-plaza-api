@@ -6,6 +6,7 @@ import com.wxut.agentplaza.config.CasOriginResolver;
 import com.wxut.agentplaza.entity.SysUser;
 import com.wxut.agentplaza.security.JwtTokenProvider;
 import com.wxut.agentplaza.service.AuthService;
+import com.wxut.agentplaza.service.LoginLogService;
 import lombok.RequiredArgsConstructor;
 import org.jasig.cas.client.authentication.AttributePrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ public class CasAuthController {
 
     private final AuthService authService;
     private final JwtTokenProvider jwtTokenProvider;
+    private final LoginLogService loginLogService;
     @org.springframework.beans.factory.annotation.Autowired
     private com.wxut.agentplaza.service.PermissionService permissionService;
     private final CasConfig casConfig;
@@ -108,9 +110,11 @@ public class CasAuthController {
             SysUser user = authService.findOrCreateCasUser(uid, cn);
             boolean chatAll = "all".equals(permissionService.scope(user.getId()).get("scope"));
             String token = jwtTokenProvider.generateToken(user.getId(), user.getUsername(), user.getRole(), user.getCollegeId(), chatAll);
+            loginLogService.record(user.getUsername(), user.getNickname(), "cas", true, "CAS 登录成功", request);
             response.sendRedirect(frontEnd + "/#/cas-callback?token=" + token);
         } catch (Exception e) {
             String errorMsg = e.getMessage() != null ? e.getMessage() : "unknown";
+            loginLogService.record(uid, null, "cas", false, errorMsg, request);
             if (errorMsg.contains("禁用")) {
                 response.sendRedirect(frontEnd + "/#/cas-callback?error=user_disabled");
             } else {

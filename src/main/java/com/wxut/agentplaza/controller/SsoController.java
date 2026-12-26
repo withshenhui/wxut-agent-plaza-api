@@ -50,6 +50,7 @@ public class SsoController {
      * app=xixi        → 签发一次性 ticket，302 到锡锡后端 /xiaozhi/user/sso-login
      * app=plaza-admin → 要求 role=admin，直接签 JWT，302 到 #/admin/sso-callback
      * app=dify        → 签发一次性 ticket（含显示名），302 到 Dify /console/api/passport/sso-login
+     * app=xixibuddy/openmaic → 签发一次性 ticket（含显示名），302 到各自 sso.callbacks 配置的 /cas-callback
      */
     @GetMapping("/entry")
     public void entry(@RequestParam String app, HttpServletRequest request,
@@ -76,7 +77,15 @@ public class SsoController {
             }
 
             if ("plaza-admin".equals(app)) {
-                if (!"admin".equals(user.getRole())) {
+                boolean canAdminConsole = "admin".equals(user.getRole());
+                if (!canAdminConsole) {
+                    // 非 admin 角色但获授任一 admin.*（或知识库管理）权限时亦允许进入后台
+                    for (String k : new String[]{"admin.dashboard", "admin.agent", "admin.model", "admin.user",
+                            "admin.config", "admin.file", "admin.log", "admin.industry", "admin.xixi", "kb.manage"}) {
+                        if (permissionService.has(user.getId(), k)) { canAdminConsole = true; break; }
+                    }
+                }
+                if (!canAdminConsole) {
                     redirectError(request, response, app, "forbidden");
                     return;
                 }
@@ -88,11 +97,11 @@ public class SsoController {
                 return;
             }
 
-            if ("xixibuddy".equals(app)) {
-                String xbCallback = ssoProperties.getCallbacks().get("xixibuddy");
+            if ("xixibuddy".equals(app) || "openmaic".equals(app)) {
+                String xbCallback = ssoProperties.getCallbacks().get(app);
                 if (xbCallback == null || xbCallback.isEmpty()) {
-                    log.error("SSO entry: xixibuddy callback not configured (sso.callbacks.xixibuddy)");
-                    response.sendError(500, "xixibuddy callback not configured");
+                    log.error("SSO entry: {} callback not configured (sso.callbacks.{})", app, app);
+                    response.sendError(500, app + " callback not configured");
                     return;
                 }
                 String ticket = ticketStore.create(user.getUsername(), user.getNickname());
@@ -101,7 +110,7 @@ public class SsoController {
                         .append("ticket=")
                         .append(URLEncoder.encode(ticket, StandardCharsets.UTF_8.name()));
                 response.sendRedirect(url.toString());
-                log.info("SSO entry: uid={} -> ticket issued for xixibuddy", uid);
+                log.info("SSO entry: uid={} -> ticket issued for {}", uid, app);
                 return;
             }
 
@@ -113,10 +122,25 @@ public class SsoController {
                     response.sendError(403, "智能体开发平台实行申请开通制：请由所在学院/部门向信息化与数据服务中心申请，开通后使用开发者账号登录。");
                     return;
                 }
-                // 开发平台不走 Dify passport 单点票据（回调已下线）：跳转到平台登录页，
-                // 由信息中心开通的开发者账号登录。
-                response.sendRedirect("https://aiagent.wxut.edu.cn/apps");
-                log.info("SSO entry: uid={} -> dev platform (account login, no sso ticket)", uid);
+                // 签发一次性 ticket（含显示名）→ 91 Dify 定制 passport 验票 → 自动开户/入工作区并写登录 cookie
+                String difyCallback = ssoProperties.getCallbacks().get("dify");
+                if (difyCallback == null || difyCallback.isEmpty()) {
+                    difyCallback = "https://aiagent.wxut.edu.cn/console/api/passport/sso-login";
+                }
+                String ticket = ticketStore.create(user.getUsername(), user.getNickname());
+                StringBuilder url = new StringBuilder(difyCallback)
+                        .append(difyCallback.contains("?") ? "&" : "?")
+                        .append("ticket=")
+                        .append(URLEncoder.encode(ticket, StandardCharsets.UTF_8.name()));
+                // 落地页透传：仅接受站内相对路径（防开放重定向），如 /datasets 直达 Dify 知识库
+                String redirect = request.getParameter("redirect");
+                if (redirect != null && !redirect.isEmpty()
+                        && redirect.startsWith("/") && !redirect.startsWith("//")) {
+                    url.append("&redirect=")
+                       .append(URLEncoder.encode(redirect, StandardCharsets.UTF_8.name()));
+                }
+                response.sendRedirect(url.toString());
+                log.info("SSO entry: uid={} -> ticket issued for dify", uid);
                 return;
             }
 
@@ -177,8 +201,8 @@ public class SsoController {
     }
 
     private void redirectError(HttpServletRequest request, HttpServletResponse response, String app, String error) throws IOException {
-        if ("xixibuddy".equals(app)) {
-            String xbCallback = ssoProperties.getCallbacks().get("xixibuddy");
+        if ("xixibuddy".equals(app) || "openmaic".equals(app)) {
+            String xbCallback = ssoProperties.getCallbacks().get(app);
             response.sendRedirect((xbCallback != null ? xbCallback : "/") + (xbCallback != null && xbCallback.contains("?") ? "&" : "?") + "error=" + error);
         } else if ("plaza-admin".equals(app)) {
             response.sendRedirect(originResolver.resolveFrontEndBase(request) + "/#/admin/sso-callback?error=" + error);

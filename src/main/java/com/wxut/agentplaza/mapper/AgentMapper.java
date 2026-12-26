@@ -10,5 +10,11 @@ import org.apache.ibatis.annotations.Param;
 public interface AgentMapper extends BaseMapper<Agent> {
 
     IPage<Agent> searchAgents(IPage<Agent> page, @Param("categoryId") Long categoryId, @Param("keyword") String keyword,
-                              @Param("building") Integer building);
+                              @Param("building") Integer building, @Param("statusFilter") Integer statusFilter,
+                              @Param("recommend") Integer recommend,
+                              @Param("onlyPublished") Boolean onlyPublished,
+                              @Param("publishStatus") String publishStatus,
+                              @Param("viewerId") Long viewerId,
+                              @Param("viewerCollegeId") Integer viewerCollegeId,
+                              @Param("bypassScope") boolean bypassScope);
 }

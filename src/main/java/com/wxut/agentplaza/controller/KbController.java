@@ -5,17 +5,19 @@ import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.entity.Kb;
 import com.wxut.agentplaza.entity.KbChunk;
 import com.wxut.agentplaza.entity.KbFile;
+import com.wxut.agentplaza.entity.OaSyncDoc;
 import com.wxut.agentplaza.entity.SysUser;
 import com.wxut.agentplaza.mapper.KbChunkMapper;
 import com.wxut.agentplaza.mapper.KbFileMapper;
 import com.wxut.agentplaza.mapper.KbMapper;
+import com.wxut.agentplaza.mapper.OaSyncDocMapper;
 import com.wxut.agentplaza.mapper.SysUserMapper;
+import com.wxut.agentplaza.service.PermissionService;
 import com.wxut.agentplaza.service.SysConfigService;
 import com.wxut.agentplaza.service.kb.KbPipelineService;
 import com.wxut.agentplaza.service.kb.KbSearchService;
 import com.wxut.agentplaza.service.kb.VectorCache;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,45 +45,74 @@ public class KbController {
     private final KbPipelineService pipeline;
     private final KbSearchService searchService;
     private final SysConfigService configService;
+    private final PermissionService permissionService;
+    private final OaSyncDocMapper oaSyncDocMapper;
+
+    /** 共享知识库维护权限（配置于 v2.features 权限点 kb.manage，角色默认 + 个人授权） */
+    private static final String KB_MANAGE_PERM = "kb.manage";
 
     public KbController(KbMapper kbMapper, KbFileMapper fileMapper, KbChunkMapper chunkMapper,
                         SysUserMapper userMapper, KbPipelineService pipeline,
-                        KbSearchService searchService, SysConfigService configService) {
+                        KbSearchService searchService, SysConfigService configService,
+                        PermissionService permissionService, OaSyncDocMapper oaSyncDocMapper) {
         this.kbMapper = kbMapper; this.fileMapper = fileMapper;
         this.chunkMapper = chunkMapper; this.userMapper = userMapper;
         this.pipeline = pipeline; this.searchService = searchService;
         this.configService = configService;
+        this.permissionService = permissionService;
+        this.oaSyncDocMapper = oaSyncDocMapper;
+    }
+
+    /** 由 OA 制度同步自动抓取入库的 kb_file（前端静默处理：不显示处理过程与全局完成提示） */
+    private java.util.Set<Long> oaSyncedFileIds() {
+        return oaSyncedAtByFileId().keySet();
+    }
+
+    /** OA 台账中每个 kb_file 的实际入库时间（同步完成时间）；同名覆盖也会刷新为本次覆盖后的完成时间 */
+    private Map<Long, java.time.LocalDateTime> oaSyncedAtByFileId() {
+        Map<Long, java.time.LocalDateTime> out = new HashMap<Long, java.time.LocalDateTime>();
+        try {
+            for (OaSyncDoc d : oaSyncDocMapper.selectList(new QueryWrapper<OaSyncDoc>().isNotNull("kb_file_id"))) {
+                if (d.getKbFileId() == null) continue;
+                java.time.LocalDateTime t = d.getSyncedAt();
+                if (t == null) t = d.getUpdatedAt();
+                if (t == null) t = d.getCreatedAt();
+                java.time.LocalDateTime old = out.get(d.getKbFileId());
+                if (!out.containsKey(d.getKbFileId()) || (t != null && (old == null || t.isAfter(old)))) {
+                    out.put(d.getKbFileId(), t);
+                }
+            }
+        } catch (Exception ignore) {}
+        return out;
     }
 
     // ================= helpers =================
-
-    private boolean isAdmin(Authentication auth) {
-        if (auth == null) return false;
-        for (GrantedAuthority a : auth.getAuthorities()) {
-            if ("ROLE_ADMIN".equals(a.getAuthority())) return true;
-        }
-        return false;
-    }
 
     private SysUser userOf(Authentication auth) {
         return auth == null ? null : userMapper.selectById((Long) auth.getPrincipal());
     }
 
-    /** private: owner; dept: dept member (read) / owner or admin (write); public: anyone read. */
-    private boolean canRead(Kb kb, SysUser u, Authentication auth) {
-        if (kb == null || u == null) return false;
-        if (isAdmin(auth)) return true;
-        if ("private".equals(kb.getVisibility())) return kb.getOwnerUserId().equals(u.getId());
-        return true;
+    /** 共享知识库维护权限：由权限点 kb.manage 控制（默认仅平台管理员，可在「前台功能管理/角色权限/用户管理」配置）。 */
+    private boolean canManage(SysUser u) {
+        return u != null && permissionService.has(u.getId(), KB_MANAGE_PERM);
     }
 
+    /** 读权限：public=登录可读；dept=本部门可读（具备 kb.manage 可跨部门治理）；private=仅创建人；未知可见范围拒绝。 */
+    private boolean canRead(Kb kb, SysUser u, Authentication auth) {
+        if (kb == null || u == null) return false;
+        if (kb.getOwnerUserId() != null && kb.getOwnerUserId().equals(u.getId())) return true;
+        if ("public".equals(kb.getVisibility())) return true;
+        if ("dept".equals(kb.getVisibility())) {
+            return canManage(u) || (kb.getDeptId() != null && kb.getDeptId().equals(u.getCollegeId()));
+        }
+        return false;
+    }
+
+    /** 写权限：个人库仅本人；公开库/部门库一律只认 kb.manage 权限（创建人也不再例外，防普通用户修改/添加/删除公开库内容）。 */
     private boolean canWrite(Kb kb, SysUser u, Authentication auth) {
         if (kb == null || u == null) return false;
-        if (isAdmin(auth)) return true;
-        if (kb.getOwnerUserId().equals(u.getId())) return true;
-        // dept library: member of the same dept
-        return "dept".equals(kb.getVisibility())
-                && kb.getDeptId() != null && kb.getDeptId().equals(u.getCollegeId());
+        if ("public".equals(kb.getVisibility()) || "dept".equals(kb.getVisibility())) return canManage(u);
+        return kb.getOwnerUserId() != null && kb.getOwnerUserId().equals(u.getId());
     }
 
     private String serviceToken() {
@@ -90,6 +121,34 @@ public class KbController {
             if (v != null && !v.isEmpty()) return v;
         } catch (Exception ignore) {}
         return "";
+    }
+
+    /** 上传大小上限（字节）：读 sys_config upload_max_size(MB)；缺省回退内置 50MB */
+    private long uploadMaxBytes() {
+        try {
+            String v = configService.getByKey("upload_max_size").getConfigValue();
+            if (v != null && !v.trim().isEmpty()) {
+                long mb = Long.parseLong(v.trim());
+                if (mb > 0) return mb * 1024 * 1024;
+            }
+        } catch (Exception ignore) { }
+        return MAX_FILE;
+    }
+
+    /** 单库容量上限（字节）：按可见范围读 kb.max_size_mb.<visibility>，缺省回退 kb.max_size_mb，再回退 500MB */
+    private long kbMaxBytes(Kb kb) {
+        Long mb = cfgMb("kb.max_size_mb." + (kb == null ? "" : kb.getVisibility()));
+        if (mb == null) mb = cfgMb("kb.max_size_mb");
+        if (mb == null) mb = 500L;
+        return mb * 1024 * 1024;
+    }
+
+    private Long cfgMb(String key) {
+        try {
+            String v = configService.getByKey(key).getConfigValue();
+            if (v != null && !v.trim().isEmpty()) { long mb = Long.parseLong(v.trim()); if (mb > 0) return mb; }
+        } catch (Exception ignore) { }
+        return null;
     }
 
     // ================= kb CRUD =================
@@ -110,12 +169,12 @@ public class KbController {
         w.orderByDesc("updated_at");
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
         for (Kb kb : kbMapper.selectList(w)) {
-            out.add(kbSummary(kb));
+            out.add(kbSummary(kb, u, auth));
         }
         return Result.success(out);
     }
 
-    private Map<String, Object> kbSummary(Kb kb) {
+    private Map<String, Object> kbSummary(Kb kb, SysUser u, Authentication auth) {
         Map<String, Object> m = new HashMap<String, Object>();
         m.put("id", kb.getId());
         m.put("name", kb.getName());
@@ -126,6 +185,7 @@ public class KbController {
         m.put("chunkCount", kb.getChunkCount());
         m.put("qaCount", kb.getQaCount());
         m.put("sizeBytes", kb.getSizeBytes());
+        m.put("canWrite", canWrite(kb, u, auth));
         return m;
     }
 
@@ -138,6 +198,10 @@ public class KbController {
         if (name.isEmpty()) return Result.error(400, "库名称不能为空");
         if (!"private".equals(visibility) && !"dept".equals(visibility) && !"public".equals(visibility)) {
             return Result.error(400, "可见范围非法");
+        }
+        // 公开库/部门库受权限点 kb.manage 控制（部门库单个部门内全员可读，未授权用户不得投放共享内容）
+        if (!"private".equals(visibility) && !canManage(u)) {
+            return Result.error(403, "无创建共享库权限（需「知识库管理」权限）");
         }
         if ("dept".equals(visibility) && u.getCollegeId() == null) {
             return Result.error(400, "当前账号无学院归属，无法创建部门库");
@@ -170,9 +234,11 @@ public class KbController {
         if (!"pdf".equals(ext) && !"docx".equals(ext) && !"txt".equals(ext) && !"md".equals(ext)) {
             return Result.error(400, "仅支持 PDF/DOCX/TXT/MD");
         }
-        if (file.getSize() > MAX_FILE) return Result.error(400, "单文件不超过 50MB");
-        if ((kb.getSizeBytes() == null ? 0 : kb.getSizeBytes()) + file.getSize() > 500L * 1024 * 1024) {
-            return Result.error(400, "库容量已达 500MB 上限");
+        long maxBytes = uploadMaxBytes();
+        if (maxBytes > 0 && file.getSize() > maxBytes) return Result.error(413, "文件超过上传大小上限（" + (maxBytes / 1024 / 1024) + " MB）");
+        long maxKb = kbMaxBytes(kb);
+        if ((kb.getSizeBytes() == null ? 0 : kb.getSizeBytes()) + file.getSize() > maxKb) {
+            return Result.error(400, "库容量已达上限（" + (maxKb / 1024 / 1024) + " MB）");
         }
 
         KbFile f = new KbFile();
@@ -275,10 +341,12 @@ public class KbController {
         SysUser u = userOf(auth);
         if (u == null) return Result.error(401, "未登录");
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        java.util.Set<Long> synced = oaSyncedFileIds();
         for (Kb kb : kbMapper.selectList(new QueryWrapper<Kb>())) {
             if (!canRead(kb, u, auth)) continue;
             for (KbFile f : fileMapper.selectList(new QueryWrapper<KbFile>()
                     .eq("kb_id", kb.getId()).in("status", "pending", "processing"))) {
+                if (synced.contains(f.getId())) continue;
                 Map<String, Object> m = new HashMap<String, Object>();
                 m.put("kbId", kb.getId());
                 m.put("kbName", kb.getName());
@@ -299,9 +367,13 @@ public class KbController {
         Kb kb = kbMapper.selectById(kbId);
         if (kb == null || !canRead(kb, u, auth)) return Result.error(403, "无权访问");
         List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        Map<Long, java.time.LocalDateTime> syncedAt = oaSyncedAtByFileId();
+        java.time.format.DateTimeFormatter tf = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
         for (KbFile f : fileMapper.selectList(new QueryWrapper<KbFile>()
                 .eq("kb_id", kbId).orderByDesc("created_at"))) {
             Map<String, Object> m = new HashMap<String, Object>();
+            boolean oaSync = syncedAt.containsKey(f.getId());
+            m.put("oaSync", oaSync);
             m.put("id", f.getId());
             m.put("name", f.getName());
             m.put("ext", f.getExt());
@@ -312,8 +384,21 @@ public class KbController {
             m.put("qaCount", f.getQaCount());
             m.put("errorMsg", f.getErrorMsg());
             m.put("createdAt", f.getCreatedAt() == null ? "" : f.getCreatedAt().toString());
+            java.time.LocalDateTime joinAt = f.getCreatedAt();
+            if (oaSync && syncedAt.get(f.getId()) != null) joinAt = syncedAt.get(f.getId());
+            m.put("joinAt", joinAt == null ? "" : joinAt.format(tf));
             out.add(m);
         }
+        // 列表按实际入库时间倒序：新入库与同名覆盖更新的文件排在最上面
+        out.sort((a, b) -> {
+            String ta = String.valueOf(a.get("joinAt") == null ? "" : a.get("joinAt"));
+            String tb = String.valueOf(b.get("joinAt") == null ? "" : b.get("joinAt"));
+            int c = tb.compareTo(ta);
+            if (c != 0) return c;
+            Long ia = a.get("id") == null ? 0L : ((Number) a.get("id")).longValue();
+            Long ib = b.get("id") == null ? 0L : ((Number) b.get("id")).longValue();
+            return ib.compareTo(ia);
+        });
         return Result.success(out);
     }
 
@@ -511,11 +596,64 @@ public class KbController {
     /** Approve a pending public KB (admin only). */
     @PostMapping("/admin/{kbId}/audit")
     public Result<Void> audit(@PathVariable Long kbId, @RequestParam boolean approve, Authentication auth) {
-        if (!isAdmin(auth)) return Result.error(403, "仅管理员");
+        if (!canManage(userOf(auth))) return Result.error(403, "无知识库管理权限");
         Kb kb = kbMapper.selectById(kbId);
         if (kb == null) return Result.error(404, "知识库不存在");
         kb.setStatus(approve ? "ok" : "rejected");
         kbMapper.updateById(kb);
         return Result.success(null);
+    }
+
+    /** 全部知识库总览（管理员治理视图：含归属、可见范围、处理状态）。 */
+    @GetMapping("/admin/list")
+    public Result<List<Map<String, Object>>> adminList(Authentication auth) {
+        if (!canManage(userOf(auth))) return Result.error(403, "无知识库管理权限");
+        List<Kb> all = kbMapper.selectList(new QueryWrapper<Kb>().orderByDesc("updated_at"));
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        SysUser admin = userOf(auth);
+        for (Kb kb : all) {
+            Map<String, Object> m = kbSummary(kb, admin, auth);
+            m.put("ownerUserId", kb.getOwnerUserId());
+            m.put("deptId", kb.getDeptId());
+            m.put("updatedAt", kb.getUpdatedAt());
+            out.add(m);
+        }
+        return Result.success(out);
+    }
+
+    /** 修改知识库信息（管理员）：名称 / 描述 / 可见范围。改公开库→重新待审核，改非公开→直接上线。 */
+    @PutMapping("/admin/{kbId}")
+    public Result<Void> adminUpdate(@PathVariable Long kbId, @RequestBody Map<String, String> body, Authentication auth) {
+        if (!canManage(userOf(auth))) return Result.error(403, "无知识库管理权限");
+        Kb kb = kbMapper.selectById(kbId);
+        if (kb == null) return Result.error(404, "知识库不存在");
+        String name = body.get("name");
+        if (name != null) { name = name.trim(); if (name.isEmpty()) return Result.error(400, "库名称不能为空"); kb.setName(name); }
+        if (body.get("description") != null) kb.setDescription(body.get("description"));
+        String vis = body.get("visibility");
+        if (vis != null && !vis.equals(kb.getVisibility())) {
+            if (!"private".equals(vis) && !"dept".equals(vis) && !"public".equals(vis)) return Result.error(400, "可见范围非法");
+            if ("dept".equals(vis) && kb.getDeptId() == null) return Result.error(400, "该库无部门归属，无法改为部门库");
+            kb.setVisibility(vis);
+            kb.setStatus("public".equals(vis) ? "pending" : "ok");
+        }
+        kbMapper.updateById(kb);
+        return Result.success(null);
+    }
+
+    /** 删除知识库（管理员）：连带删除文件、知识块与向量。 */
+    @DeleteMapping("/admin/{kbId}")
+    public Result<Void> adminDelete(@PathVariable Long kbId, Authentication auth) {
+        if (!canManage(userOf(auth))) return Result.error(403, "无知识库管理权限");
+        Kb kb = kbMapper.selectById(kbId);
+        if (kb == null) return Result.error(404, "知识库不存在");
+        List<KbFile> files = fileMapper.selectList(new QueryWrapper<KbFile>().eq("kb_id", kbId));
+        for (KbFile f : files) {
+            chunkMapper.delete(new QueryWrapper<KbChunk>().eq("file_id", f.getId()));
+            try { if (f.getPath() != null) java.nio.file.Files.deleteIfExists(java.nio.file.Paths.get(f.getPath())); } catch (Exception ignore) { }
+            fileMapper.deleteById(f.getId());
+        }
+        kbMapper.deleteById(kbId);
+        return Result.success();
     }
 }

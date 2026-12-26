@@ -45,6 +45,7 @@ public class FormAgentController {
     private final FormMemoryService memoryService;
     private final SysOperationLogService logService;
     private final com.wxut.agentplaza.service.SysConfigService sysConfigService;
+    private final com.wxut.agentplaza.service.PermissionService permissionService;
     private final FormRecordMapper recordMapper;
     private final SysUserMapper userMapper;
 
@@ -69,13 +70,24 @@ public class FormAgentController {
         return false;
     }
 
+    /** 模板管理（含停用模板/编辑/删除/解析服务健康）：平台管理员或获授 admin.config。 */
+    private boolean canManageTemplate(Authentication auth) {
+        if (isAdmin(auth)) return true;
+        if (auth == null || !(auth.getPrincipal() instanceof Long)) return false;
+        try {
+            return permissionService.has((Long) auth.getPrincipal(), "admin.config");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     // ================= 模板 =================
 
     @GetMapping("/templates")
     @Operation(summary = "模板列表（管理员含停用；普通用户含本人的自定义模板）")
     public Result<List<Map<String, Object>>> listTemplates(Authentication auth,
                                                             @RequestParam(defaultValue = "false") boolean all) {
-        boolean admin = isAdmin(auth);
+        boolean admin = canManageTemplate(auth);
         return Result.success(agentService.listTemplates(all && admin, usernameOf(auth), admin));
     }
 
@@ -103,7 +115,7 @@ public class FormAgentController {
 
     @PutMapping("/templates/{id}")
     @Operation(summary = "编辑模板（名称/说明/启停）")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.config')")
     public Result<Void> updateTemplate(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         Object status = body.get("status");
         agentService.updateTemplate(id,
@@ -115,10 +127,21 @@ public class FormAgentController {
 
     @DeleteMapping("/templates/{id}")
     @Operation(summary = "删除模板")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@authz.has('admin.config')")
     public Result<Void> deleteTemplate(@PathVariable Long id) {
         agentService.deleteTemplate(id);
         return Result.success();
+    }
+
+    @DeleteMapping("/templates/mine/{id}")
+    @Operation(summary = "撤销本人刚上传、尚未填报的自定义模板")
+    public Result<Void> deleteMyTemplate(@PathVariable Long id, Authentication auth) {
+        try {
+            agentService.deleteOwnCustomTemplate(id, usernameOf(auth));
+            return Result.success();
+        } catch (IllegalArgumentException e) {
+            return Result.error(403, e.getMessage());
+        }
     }
 
     // ================= 教师检索（数仓） =================
@@ -213,8 +236,79 @@ public class FormAgentController {
         }
     }
 
+    @PostMapping("/ai-polish")
+    @Operation(summary = "自定义模板 AI 栏位起草/润色（用户先写要点或初稿，AI 润色成规范表述；也可留空起草）")
+    public Result<Map<String, Object>> aiPolish(@RequestBody Map<String, Object> body, Authentication auth) {
+        try {
+            SysUser u = null;
+            try {
+                u = userMapper.selectById((Long) auth.getPrincipal());
+            } catch (Exception ignore) {
+            }
+            if (u == null) return Result.error(401, "请先登录");
+            String label = body.get("fieldLabel") == null ? "" : String.valueOf(body.get("fieldLabel")).trim();
+            String current = body.get("current") == null ? "" : String.valueOf(body.get("current"));
+            if (label.isEmpty()) return Result.error(400, "缺少字段名称");
+            Map<String, Object> filled = new java.util.LinkedHashMap<>();
+            Object fo = body.get("filled");
+            if (fo instanceof Map) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> m = (Map<String, Object>) fo;
+                filled.putAll(m);
+            }
+            String text = fillService.polishCustomField(u.getUsername(),
+                    u.getNickname() == null || u.getNickname().isEmpty() ? u.getUsername() : u.getNickname(),
+                    label, current, filled);
+            logService.save(opLog(u.getUsername(), "使用", "智能填报", "AI栏位润色 · " + label));
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            out.put("text", text);
+            return Result.success(out);
+        } catch (IllegalArgumentException e) {
+            return Result.error(400, e.getMessage());
+        }
+    }
+
+    @GetMapping("/my-stats")
+    @Operation(summary = "本人数仓指标（教师大厅事项卡：教学评价 / 科研业绩；只读本人档案）")
+    public Result<Map<String, Object>> myStats(Authentication auth) {
+        SysUser u = null;
+        try {
+            u = auth == null || auth.getPrincipal() == null ? null : userMapper.selectById((Long) auth.getPrincipal());
+        } catch (Exception ignore) {
+        }
+        if (u == null) return Result.error(401, "请先登录");
+        String name = u.getNickname() == null || u.getNickname().isEmpty() ? u.getUsername() : u.getNickname();
+        Map<String, Object> p = warehouseService.getProfile(u.getUsername(), name);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        boolean found = p != null && !Boolean.TRUE.equals(p.get("_fallback"));
+        out.put("found", found);
+        if (found) {
+            out.put("papers", p.get("lwA"));
+            out.put("firstAuthor", p.get("lwF"));
+            out.put("patents", p.get("zlF"));
+            out.put("patentJoins", p.get("zlJ"));
+            out.put("horizontal", p.get("hxJ"));
+            out.put("horizontalLead", p.get("hxF"));
+            out.put("vertical", p.get("zxJ"));
+            out.put("funding", p.get("jf"));
+            out.put("studentEval", p.get("pjS"));
+            out.put("supervisorEval", p.get("pjD"));
+            out.put("peerEval", p.get("pjT"));
+            String kh25 = p.get("kh2025") == null ? "" : String.valueOf(p.get("kh2025")).trim();
+            String kh24 = p.get("kh2024") == null ? "" : String.valueOf(p.get("kh2024")).trim();
+            if (!kh25.isEmpty() || !kh24.isEmpty()) {
+                Map<String, Object> kh = new java.util.LinkedHashMap<>();
+                kh.put("year", !kh25.isEmpty() ? "2025" : "2024");
+                kh.put("result", !kh25.isEmpty() ? kh25 : kh24);
+                out.put("assessLatest", kh);
+            }
+        }
+        return Result.success(out);
+    }
+
     /** 文档解析服务（校园一体机）健康探测：供管理后台展示在线状态 */
     @GetMapping("/parse-service/health")
+    @PreAuthorize("@authz.has('admin.config')")
     public Result<Map<String, Object>> parseHealth() {
         Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
         String url = "";
@@ -322,9 +416,20 @@ public class FormAgentController {
 
     // ================= SSE 填写流水线 =================
 
+    /** SSE 记录归属校验（本人或管理员），拒绝走统一业务错误（403）而非 500。 */
+    private void assertRecordAccess(Long id, Authentication auth) {
+        FormRecord r = recordMapper.selectById(id);
+        if (r == null) throw new com.wxut.agentplaza.exception.BusinessException(404, "记录不存在");
+        if (isAdmin(auth)) return;
+        if (!usernameOf(auth).equals(r.getCreatedBy())) {
+            throw new com.wxut.agentplaza.exception.BusinessException(403, "无权操作他人记录");
+        }
+    }
+
     @GetMapping("/records/{id}/stream")
     @Operation(summary = "AI 填写流水线（SSE）")
     public SseEmitter stream(@PathVariable Long id, Authentication auth) {
+        assertRecordAccess(id, auth);
         // spec §5.3：请求线程先取 userId 显式传入（form-fill 池线程 SecurityContext 为空，不传则漏记账）
         Long userId = auth != null && auth.getPrincipal() instanceof Long ? (Long) auth.getPrincipal() : null;
         return fillService.stream(id, userId);
@@ -333,6 +438,7 @@ public class FormAgentController {
     @GetMapping("/records/{id}/regen")
     @Operation(summary = "单字段重新起草（SSE）")
     public SseEmitter regen(@PathVariable Long id, @RequestParam int index, Authentication auth) {
+        assertRecordAccess(id, auth);
         Long userId = auth != null && auth.getPrincipal() instanceof Long ? (Long) auth.getPrincipal() : null;
         return fillService.regen(id, index, userId);
     }

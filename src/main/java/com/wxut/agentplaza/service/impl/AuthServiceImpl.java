@@ -87,6 +87,10 @@ public class AuthServiceImpl implements AuthService {
         user.setNickname(dto.getNickname());
         user.setEmail(dto.getEmail());
         user.setPhone(dto.getPhone());
+        user.setRole("user");
+        user.setStatus(1);
+        // 与企微首次登录一致：自助注册进入待分配，不直接获得业务功能权限（接口本身已关闭，此处兜底）
+        user.setPending(1);
         userMapper.insert(user);
 
         boolean chatAll = "all".equals(permissionService.scope(user.getId()).get("scope"));

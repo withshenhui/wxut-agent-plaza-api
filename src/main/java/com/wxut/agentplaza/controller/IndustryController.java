@@ -94,9 +94,12 @@ public class IndustryController {
 
     /** P1 信息流（公开；带 token 按专业/院系个性化）——首页锡锡旁与教师工作台共用 */
     @GetMapping("/feed")
-    public Result<Map<String, Object>> feed(@RequestParam(defaultValue = "5") int limit, Authentication auth) {
+    public Result<Map<String, Object>> feed(@RequestParam(defaultValue = "5") int limit,
+                                            @RequestParam(defaultValue = "") String domain,
+                                            @RequestParam(defaultValue = "0") int offset,
+                                            Authentication auth) {
         Long uid = auth == null ? null : (Long) auth.getPrincipal();
-        return Result.success(feedService.feed(uid, limit));
+        return Result.success(feedService.feed(uid, limit, domain, offset));
     }
 
     /** P1 单条资讯（对话页 ?news= 自动提问取标题） */

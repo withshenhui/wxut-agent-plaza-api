@@ -124,7 +124,7 @@ public class FormParseService {
             conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(2500);
-            conn.setReadTimeout(20000);
+            conn.setReadTimeout(60000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/octet-stream");
             conn.setRequestProperty("X-File-Name",
@@ -220,8 +220,9 @@ public class FormParseService {
                 }
             }
         } else if (lower.endsWith(".pdf")) {
-            try (PDDocument doc = PDDocument.load(bytes)) {
-                String text = new PDFTextStripper().getText(doc);
+            // PDF 模板（含扫描版）：统一走 extractText（一体机解析服务，无文字层自动 OCR；不可达回退 PDFBox）
+            String text = extractText(bytes, fileName);
+            if (text != null) {
                 for (String line : text.split("\\r?\\n")) {
                     addLabel(labels, line);
                 }
@@ -232,19 +233,209 @@ public class FormParseService {
         return labels;
     }
 
-    /** 候选规则：以冒号结尾或 2-20 字短标签（过滤说明长句与编号噪声） */
+    /** 候选规则：字段标签（含冒号标签 / 章节标题 / 去括注的意见栏），过滤标题、签章、说明等噪声 */
     private void addLabel(List<String> out, String raw) {
         if (raw == null) return;
-        String t = raw.replaceAll("\\s+", "").trim();
+        String t = raw.replace('\u3000', ' ').replaceAll("\\s+", "").trim();
         if (t.isEmpty()) return;
-        boolean colon = t.endsWith("：") || t.endsWith(":");
-        t = t.replaceAll("[：:]$", "");
-        if (t.isEmpty()) return;
-        if (colon) {
-            if (t.length() >= 1 && t.length() <= 30 && !t.contains("。") && !t.contains("；")) out.add(t);
-        } else if (t.length() >= 2 && t.length() <= 14 && !t.matches(".*[。，；、！？].*") && !t.matches("^[0-9].*")) {
-            out.add(t);
+        if (isNoiseRaw(t)) return;
+        boolean colonEnd = t.endsWith("：") || t.endsWith(":");
+        boolean section = t.matches("^[一二三四五六七八九十]+[、.．].*");
+        String label = t;
+        int ci = firstColon(t);
+        if (ci > 0) label = t.substring(0, ci);
+        // 去掉章节编号、末尾括注（如“（由学院填写并盖章）”）与尾部标点
+        label = label.replaceFirst("^[一二三四五六七八九十]+[、.．]", "")
+                .replaceAll("[（(][^（）()]*[）)]$", "")
+                .replaceAll("[：:，,；;。.、]+$", "").trim();
+        if (label.isEmpty()) return;
+        // 签章 / 日期 / 填表人之类控制文案不作为填报字段
+        if (label.matches(".*(签字|签名|盖章|日期|填表人|填表日期|申请编号|说明|备注栏).*")) return;
+        if (isNoiseRaw(label)) return;
+        boolean ok;
+        if (colonEnd) {
+            ok = label.length() >= 1 && label.length() <= 30 && !label.contains("。") && !label.contains("；");
+        } else if (section) {
+            ok = label.length() >= 2 && label.length() <= 30 && !label.matches(".*[。；，！？].*");
+        } else {
+            int max = 24;
+            ok = label.length() >= 2 && label.length() <= max
+                    && !label.matches(".*[。，；、！？].*") && !label.matches("^[0-9].*")
+                    && !label.matches("^[A-Za-z0-9 .:/-]+$");
         }
+        if (ok && !out.contains(label)) out.add(label);
+    }
+
+    private static int firstColon(String t) {
+        int a = t.indexOf('：'), b = t.indexOf(':');
+        if (a < 0) return b;
+        if (b < 0) return a;
+        return Math.min(a, b);
+    }
+
+    /** 文档标题 / 机构抬头 / 填表说明等非字段噪声 */
+    private static boolean isNoiseRaw(String t) {
+        if (t.contains("无锡职业技术大学") || t.contains("教师业务表单") || t.contains("请如实填写")) return true;
+        if (t.startsWith("注：") || t.startsWith("注:") || t.startsWith("申请编号") || t.startsWith("填表日期")) return true;
+        if (t.matches("^日期.*")) return true;
+        // 表名标题（如“教师企业实践锻炼申请表（20 年度）”“XX统计表”），不含冒号
+        if (!t.contains("：") && !t.contains(":") && t.length() <= 40
+                && t.matches("^.+?(申请表|申报表|申报书|审批表|登记表|统计表|采集表|情况表)([（(].*[)）])?$")) return true;
+        return false;
+    }
+
+    /** 长文本 / 意见类字段：预览占整行，表单展示用多行输入 */
+    public static boolean isWideLabel(String label) {
+        if (label == null) return false;
+        return label.matches(".*(内容|目标|成果|意见|计划|规划|总结|述职|理由|说明|审核|评语|鉴定|情况|经历|简介|综述|概述|建议).*");
+    }
+
+    /**
+     * 自定义模板上传解析主入口：先 OCR/文本抽取，再由大模型识别栏目并逐个决定处理方式
+     * （数仓直填 db / AI 起草 ai / 本人手动填写 need / 相关单位线下填写 review）。
+     * 大模型不可用或返回为空时，回退到「规则抽标签 + 目录映射」旧链路。
+     */
+    public List<Map<String, Object>> analyzeFile(byte[] bytes, String fileName) throws Exception {
+        String text = null;
+        try {
+            text = extractText(bytes, fileName);
+        } catch (Exception e) {
+            log.warn("智能填报：OCR/文本抽取失败，回退规则解析：{}", e.getMessage());
+        }
+        if (text != null && !text.trim().isEmpty()) {
+            try {
+                List<Map<String, Object>> fields = analyzeByLlm(text);
+                if (!fields.isEmpty()) return fields;
+                log.warn("智能填报：大模型未识别出栏目，回退规则解析");
+            } catch (Exception ex) {
+                log.warn("智能填报：大模型模板语义分析失败，回退规则解析：{}", ex.getMessage());
+            }
+        }
+        List<String> labels = extractLabels(bytes, fileName);
+        if (labels.isEmpty()) return new ArrayList<>();
+        return mapFields(labels);
+    }
+
+    /**
+     * OCR 文本 → 大模型语义分析：识别表格栏目并判断每个栏目的处理方式与填写提示。
+     * 输出字段结构与 mapFields 一致，并带 llmAnalyzed=true（启动升级逻辑会尊重模型判断，不再用规则覆盖）。
+     */
+    private List<Map<String, Object>> analyzeByLlm(String ocrText) throws Exception {
+        // 数仓可直填目录（仅 db 项可被标为 db；key 必须来自这里）
+        List<Map<String, String>> dbCat = new ArrayList<>();
+        Map<String, FormFieldCatalog.Def> dbByKey = new LinkedHashMap<>();
+        for (FormFieldCatalog.Def d : FormFieldCatalog.full()) {
+            if (!"db".equals(d.src)) continue;
+            Map<String, String> m = new LinkedHashMap<>();
+            m.put("label", d.label);
+            m.put("key", d.key);
+            if (d.basis != null && !d.basis.isEmpty()) m.put("desc", d.basis);
+            dbCat.add(m);
+            dbByKey.put(d.key, d);
+        }
+        String body = ocrText.length() > 16000 ? ocrText.substring(0, 16000) : ocrText;
+        String sys = "你是高校表单结构分析助手。用户上传了一份表单模板，下面是从模板 OCR / 文本解析得到的全文。"
+                + "请完成两件事：\n"
+                + "1）从文本中识别所有需要填写或生成的表格栏目，保持从上到下、从左到右的原始顺序；去除表名、抬头、填表说明、页眉页脚等噪声；如果一行里有多个并列栏目，请拆成多个独立栏目；同一栏目不要重复。\n"
+                + "2）结合『教师数据仓可直填字段目录』判断每个栏目应该如何处理，src 只能取以下四种之一：\n"
+                + "- db：该栏目内容可由目录中某个字段从教师数仓直接带出，必须给出目录中对应的 key；语义相近的同义标签也可映射。目录里没有的绝不能标 db。\n"
+                + "- ai：适合由大模型结合教师数仓信息与表单已填内容起草或润色的叙述性栏目（例如工作内容、实践内容与目标、预期成果、个人总结、述职、申请理由、计划规划、建议等）。\n"
+                + "- need：需要本人手动填写、但数仓没有对应字段的事实栏目（例如单位名称、岗位、联系人、起止时间、天数、数量、地址等）。\n"
+                + "- review：由相关单位、部门或负责人填写、审核、评议、签署、盖章的意见类栏目（例如审核意见、所在学院意见、实践企业意见、评语、鉴定等）；系统不生成、也不由本人填写。\n"
+                + "补充规则：\n"
+                + "- 不要输出“签字、签名、盖章、日期、填表人、填表日期、备注说明”这类控制文案本身的栏目；但“审核意见、学院意见、企业意见”这类有实际意见填写区的栏目要标为 review。\n"
+                + "- wide 表示该栏目通常需要多行文本：长文本、意见、总结、内容、目标、成果、计划等为 true，短字段为 false。\n"
+                + "- hint 用一句简短中文填写提示：db 填空串；ai 写「可留空由 AI 起草；也可先写要点，AI 会结合润色」；need 写「请按实际情况填写」；review 写「由相关单位/负责人填写并签署，系统不自动生成」。\n"
+                + "只输出一个 JSON 数组，不要输出解释、Markdown 代码块或其他文字。每项格式："
+                + "{\"label\":\"栏目名\",\"src\":\"db|ai|need|review\",\"key\":\"目录key或空串\",\"wide\":false,\"hint\":\"\"}";
+        String user;
+        try {
+            user = "教师数据仓可直填字段目录（只有以下项可以标为 db）：" + om.writeValueAsString(dbCat)
+                    + "\n\n模板 OCR 文本：\n" + body;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        String out = llm.chat(sys, user);
+        String json = out == null ? "" : out.trim();
+        int a = json.indexOf('['), b = json.lastIndexOf(']');
+        if (a >= 0 && b > a) json = json.substring(a, b + 1);
+        List<Map<String, Object>> arr = om.readValue(json,
+                om.getTypeFactory().constructCollectionType(List.class, Map.class));
+        List<Map<String, Object>> fields = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        int dbN = 0, aiN = 0, reviewN = 0;
+        for (Object item : arr) {
+            if (!(item instanceof Map)) continue;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> m = (Map<String, Object>) item;
+            String label = cleanLlmLabel(str2(m.get("label")));
+            if (label.isEmpty() || !seen.add(label)) continue;
+            if (fields.size() >= 80) break;
+            String src = str2(m.get("src")).toLowerCase();
+            boolean wide = Boolean.TRUE.equals(m.get("wide")) || "true".equalsIgnoreCase(str2(m.get("wide")));
+            String hint = str2(m.get("hint")).trim();
+            Map<String, Object> f = new LinkedHashMap<>();
+            if ("db".equals(src)) {
+                FormFieldCatalog.Def alias = FormFieldCatalog.resolveByAlias(label);
+                FormFieldCatalog.Def def = (alias != null && "db".equals(alias.src)) ? alias
+                        : dbByKey.get(str2(m.get("key")));
+                if (def == null) {
+                    // 模型误标 db 但 key 不在目录：降级为人工填写，避免带出错误数据
+                    src = "need";
+                } else {
+                    f = new LinkedHashMap<>(def.toMap());
+                    f.put("label", label);
+                    f.put("llmAnalyzed", true);
+                    fields.add(f);
+                    dbN++;
+                    continue;
+                }
+            }
+            f.put("g", guessGroup(label));
+            f.put("label", label);
+            f.put("key", "");
+            f.put("llmAnalyzed", true);
+            if ("review".equals(src)) {
+                f.put("src", "need");
+                f.put("role", "review");
+                f.put("conf", 0.0);
+                f.put("basis", "");
+                f.put("hint", "由相关单位/负责人填写并签署，系统不自动生成");
+                f.put("wide", true);
+                reviewN++;
+            } else if ("ai".equals(src)) {
+                f.put("src", "ai");
+                f.put("conf", 0.82);
+                f.put("basis", "大模型结合数仓事实与本人填写内容起草 · 请核对后修改");
+                f.put("hint", hint.isEmpty() ? "可留空由 AI 起草；也可先写要点，AI 会结合润色" : hint);
+                f.put("wide", true);
+                aiN++;
+            } else {
+                f.put("src", "need");
+                f.put("conf", 0.0);
+                f.put("basis", "");
+                f.put("hint", hint.isEmpty() || "db".equals(str2(m.get("src")).toLowerCase())
+                        ? "数仓暂无对应字段，请手动填写" : hint);
+                if (wide || isWideLabel(label)) f.put("wide", true);
+            }
+            fields.add(f);
+        }
+        log.info("智能填报：大模型语义分析 {} 个栏目（数仓直填 {} / AI 起草 {} / 线下意见 {} / 其余手动）",
+                fields.size(), dbN, aiN, reviewN);
+        return fields;
+    }
+
+    private static String str2(Object o) {
+        return o == null ? "" : String.valueOf(o).trim();
+    }
+
+    private static String cleanLlmLabel(String raw) {
+        if (raw == null) return "";
+        String t = raw.replace('\u3000', ' ').replaceAll("\\s+", " ").trim();
+        t = t.replaceFirst("^[一二三四五六七八九十]+[、.．]", "")
+                .replaceAll("[：:，,；;。.、]+$", "").trim();
+        if (t.length() > 40) t = t.substring(0, 40).trim();
+        return t;
     }
 
     /**
@@ -301,13 +492,21 @@ public class FormParseService {
         int dbN = 0, aiN = 0;
         for (String label : uniq) {
             Map<String, Object> f = null;
+            // 1) 同义标签精确归一（联系电话/手机号→phone、电子邮箱/邮箱→email、所在学院/部门→college 等）
+            FormFieldCatalog.Def alias = FormFieldCatalog.resolveByAlias(label);
+            if (alias != null && "db".equals(alias.src)) {
+                Map<String, Object> nf = new LinkedHashMap<>(alias.toMap());
+                nf.put("label", label);
+                f = nf;
+            }
+            // 2) LLM 映射到规范目录（自定义模板只采纳数仓可直填字段；叙述栏位按标签语义动态判定，不套用考核表/申报书 key）
             Map<String, String> m = mapping.get(label);
-            if (m != null) {
+            if (f == null && m != null) {
                 String key = m.getOrDefault("key", "");
-                String src = m.getOrDefault("src", "need");
-                if ("db".equals(src) || "ai".equals(src)) {
+                String src = m.getOrDefault("src", "");
+                if ("db".equals(src)) {
                     for (Map<String, Object> def : catalog.values()) {
-                        if (key.equals(def.get("key")) && src.equals(def.get("src"))) {
+                        if ("db".equals(def.get("src")) && key.equals(def.get("key"))) {
                             Map<String, Object> nf = new LinkedHashMap<>(def);
                             nf.put("label", label);
                             f = nf;
@@ -317,32 +516,49 @@ public class FormParseService {
                 }
             }
             if (f == null) {
-                // 启发式：目录精确/包含匹配
-                f = catalog.get(label);
-                if (f == null) {
+                // 3) 启发式：仅目录中的数仓直填字段做精确/包含匹配（意见/签章/叙述栏位不参与，避免“所在学院意见”误映射为“所在学院”）
+                Map<String, Object> exact = catalog.get(label);
+                if (exact != null && "db".equals(exact.get("src"))) f = exact;
+                if (f == null && !FormParseService.isWideLabel(label)
+                        && !FormFieldCatalog.isReviewLabel(label) && !FormFieldCatalog.isAiDraftableLabel(label)) {
                     for (Map.Entry<String, Map<String, Object>> en : catalog.entrySet()) {
-                        if (label.contains(en.getKey()) || en.getKey().contains(label)) {
+                        String ck = en.getKey();
+                        if (!"db".equals(en.getValue().get("src"))) continue;
+                        if (ck.length() >= 2 && (label.contains(ck) || ck.contains(label))) {
                             f = en.getValue();
                             break;
                         }
                     }
                 }
             }
-            if (f == null) {
+            if (f != null) {
+                f = new LinkedHashMap<>(f);
+                f.put("label", label);
+            } else {
+                // 4) 未命中数仓字段：按 OCR 标签语义动态归类（意见类人工填写 / 叙述类可 AI 起草 / 其余人工补充）
                 Map<String, Object> nf = new LinkedHashMap<>();
                 nf.put("g", guessGroup(label));
                 nf.put("label", label);
-                nf.put("src", "need");
                 nf.put("key", "");
-                nf.put("conf", 0.0);
-                nf.put("basis", "");
-                nf.put("hint", "数仓暂无对应字段，请手动填写");
+                if (FormFieldCatalog.isReviewLabel(label)) {
+                    nf.put("src", "need");
+                    nf.put("conf", 0.0);
+                    nf.put("basis", "");
+                    nf.put("hint", "由相关单位/负责人填写并签署，系统不自动生成");
+                    nf.put("wide", true);
+                } else if (FormFieldCatalog.isAiDraftableLabel(label)) {
+                    nf.put("src", "ai");
+                    nf.put("conf", .82);
+                    nf.put("basis", "大模型结合数仓事实与本人填写内容起草 · 请核对后修改");
+                    nf.put("hint", "可留空由 AI 起草；也可先写要点，AI 会结合润色");
+                } else {
+                    nf.put("src", "need");
+                    nf.put("conf", 0.0);
+                    nf.put("basis", "");
+                    nf.put("hint", "数仓暂无对应字段，请手动填写");
+                    if (isWideLabel(label)) nf.put("wide", true);
+                }
                 f = nf;
-            } else if ("need".equals(f.get("src")) && f.get("key") == null) {
-                f = new LinkedHashMap<>(f);
-            } else {
-                f = new LinkedHashMap<>(f);
-                f.put("label", label);
             }
             if ("db".equals(f.get("src"))) dbN++;
             if ("ai".equals(f.get("src"))) aiN++;

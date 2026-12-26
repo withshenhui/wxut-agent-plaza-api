@@ -60,13 +60,14 @@ public class WecomAuthController {
         if (corpid.isEmpty() || secret.isEmpty()) return null;
         JsonNode tok = getJson("https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid="
                 + URLEncoder.encode(corpid, "UTF-8") + "&corpsecret=" + URLEncoder.encode(secret, "UTF-8"));
-        if (tok == null || tok.path("errcode").asInt(-1) != 0) return null;
+        if (tok == null || tok.path("errcode").asInt(-1) != 0) { log.warn("[wecom] gettoken 失败: {}", tok); return null; }
         String accessToken = tok.path("access_token").asText("");
         JsonNode ui = getJson("https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo?access_token="
                 + URLEncoder.encode(accessToken, "UTF-8") + "&code=" + URLEncoder.encode(code, "UTF-8"));
-        if (ui == null || ui.path("errcode").asInt(-1) != 0) return null;
+        if (ui == null || ui.path("errcode").asInt(-1) != 0) { log.warn("[wecom] getuserinfo 失败: {}", ui); return null; }
         String uid = ui.path("userid").asText("");
-        return uid.isEmpty() ? null : uid;
+        if (uid.isEmpty()) { log.warn("[wecom] getuserinfo 无 userid, 原始响应: {}", ui); return null; }
+        return uid;
     }
 
     private JsonNode getJson(String url) {

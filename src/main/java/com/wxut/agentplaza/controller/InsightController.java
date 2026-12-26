@@ -11,6 +11,7 @@ import com.wxut.agentplaza.mapper.KbChunkMapper;
 import com.wxut.agentplaza.mapper.KbFileMapper;
 import com.wxut.agentplaza.mapper.KbMapper;
 import com.wxut.agentplaza.mapper.SysConfigMapper;
+import com.wxut.agentplaza.service.PermissionService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -45,6 +47,7 @@ public class InsightController {
     private final KbChunkMapper kbChunkMapper;
     /** MCP 工具总数配置（sys_config.stats.mcp_tools，缺省 84） */
     private final SysConfigMapper sysConfigMapper;
+    private final PermissionService permissionService;
 
     @Autowired
     private WarehouseJdbcProvider warehouseProvider;
@@ -89,7 +92,8 @@ public class InsightController {
 
     /** 数据洞察使用排名（后台仪表盘） */
     @GetMapping("/usage")
-    @Operation(summary = "数据洞察使用统计（各工作台访问量）")
+    @org.springframework.security.access.prepost.PreAuthorize("@authz.has('admin.dashboard')")
+    @Operation(summary = "数据洞察使用统计（各工作台访问量，仅后台仪表盘）")
     public Result<Map<String, Object>> usage() {
         Map<String, Object> out = new LinkedHashMap<>();
         try {
@@ -103,17 +107,29 @@ public class InsightController {
         return Result.success(out);
     }
 
-    /** 公开总览聚合（真实数据） */
+    /** 首页统计总览：仅平台级脱敏聚合，供所有登录用户首页 KPI 使用，不开放洞察明细 */
+    @GetMapping("/public-overview")
+    @Operation(summary = "首页统计总览（公开脱敏聚合）")
+    public Result<Map<String, Object>> publicOverview() {
+        return Result.success(buildOverview());
+    }
+
+    /** 数据洞察总览聚合：仅授权洞察账号可访问 */
     @GetMapping("/overview")
-    @Operation(summary = "公开洞察总览（在校生/近7天对话/学院活跃/场景分布）")
-    public Result<Map<String, Object>> overview() {
+    @Operation(summary = "洞察总览（仅授权洞察账号）")
+    public Result<Map<String, Object>> overview(Authentication auth) {
+        permissionService.assertPerm((Long) auth.getPrincipal(), "insight.access");
+        return Result.success(buildOverview());
+    }
+
+    private Map<String, Object> buildOverview() {
         Map<String, Object> out = new LinkedHashMap<>();
 
         // 在校生（学籍口径）
         Map<String, Object> stu = new LinkedHashMap<>();
         try {
             Integer n = warehouseProvider.get()
-                    .queryForObject("SELECT count(*) FROM usr_gxai.t_bzks WHERE sfzx='01'", Integer.class);
+                    .queryForObject("SELECT count(*) FROM usr_gxai.t_bzks WHERE sfzx='01' AND dke_op_type <> 'd'", Integer.class);
             stu.put("count", n);
             stu.put("asOf", LocalDate.now().toString());
         } catch (Exception e) {
@@ -209,6 +225,6 @@ public class InsightController {
         }
         out.put("mcpTools", mcpTools);
 
-        return Result.success(out);
+        return out;
     }
 }

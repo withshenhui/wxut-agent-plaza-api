@@ -33,6 +33,8 @@
   .top .lnk:hover{background:var(--side);color:var(--ink)}
   .top .lnk.cta{color:#fff;background:var(--accent);font-weight:600}
   .top .lnk.cta:hover{background:var(--accent-d)}
+  .top .lnk.web{color:var(--accent);background:var(--accent-soft);border:1px solid rgba(74,108,247,.3);font-weight:600}
+  .top .lnk.web:hover{color:var(--accent-d);background:#e2e8ff}
 
   .layout{display:flex;align-items:flex-start;max-width:1240px;margin:0 auto}
   /* 左侧目录 */
@@ -110,6 +112,7 @@
     <div class="r">
       <a class="lnk" href="./">返回产品页</a>
       <a class="lnk cta" href="./#download">下载桌面端</a>
+      <a class="lnk web" href="https://aicenter.wxut.edu.cn/v2/buddy/" target="_blank" rel="noopener">体验Web端</a>
     </div>
   </div>
 </div>
@@ -125,7 +128,7 @@
     <a class="side-link" data-pg="skills">常用技巧</a>
     <a class="side-link" data-pg="faq">常见问题</a>
     <a class="side-link" data-pg="releases">版本记录</a>
-    <div class="side-foot">操作指南随版本更新<br>由信息化与数据服务中心维护<br>dcc@wxit.edu.cn</div>
+    <div class="side-foot">操作指南随版本更新<br>由信息化与数据服务中心维护<br>dcc@wxut.edu.cn</div>
   </aside>
 
   <main class="content">
@@ -222,7 +225,7 @@
 
       <h2>卸载与更新</h2>
       <p>在插件面板中点击插件卡片即可<b>卸载</b>；插件有新版本时市场会提示更新，更新即时生效、无需重启应用。</p>
-      <div class="tip b"><b>部门定制插件：</b>各部门 / 学院如需上架专属插件，联系信息化与数据服务中心（dcc@wxit.edu.cn）走审核上架流程，上架后全校或指定范围自动可见。</div>
+      <div class="tip b"><b>部门定制插件：</b>各部门 / 学院如需上架专属插件，联系信息化与数据服务中心（dcc@wxut.edu.cn）走审核上架流程，上架后全校或指定范围自动可见。</div>
     </div>
 
     <!-- 常用技巧 -->
@@ -253,7 +256,7 @@
       <p class="lead">遇到问题先看这里，大部分都有解。</p>
 
       <h2>无法登录或一直跳转认证页？</h2>
-      <p>①确认账号密码在教务 / OA 等系统可以正常登录；②检查网络是否已连接校园网或 VPN；③如仍失败，联系信息中心 <code>dcc@wxit.edu.cn</code>。</p>
+      <p>①确认账号密码在教务 / OA 等系统可以正常登录；②检查网络是否已连接校园网或 VPN；③如仍失败，联系信息中心 <code>dcc@wxut.edu.cn</code>。</p>
 
       <h2>回答里的数据不对？</h2>
       <p>先核对问法（学院 / 时间 / 指标是否说清）；若确认数据有误，请在对话中指出并重新提问，同时建议通过信息中心反馈，以便核查数据源。</p>
@@ -268,7 +271,7 @@
         <li><span><b>方法二（终端一条命令）：</b>打开「终端」，粘贴执行 <code>xattr -cr /Applications/XixiBuddy.app</code>（若安装在其他位置请替换为实际路径），回车后无报错即清除隔离标记，再双击打开。</span></li>
         <li><span><b>方法三（macOS Sonoma 及更早版本）：</b>在「应用程序」中<b>右键（或按住 Control 点击）XixiBuddy → 打开</b>，在弹出框中点「打开」。macOS Sequoia（15）及以上已取消右键放行，请改用方法一。</span></li>
       </ul>
-      <div class="tip y"><b>说明：</b>① 重新压缩 / 重新打包安装包不能解决——隔离标记是浏览器下载时加上的，重新下载仍会带上；② 当前 macOS 安装包为 Apple Silicon（arm64）版本，Intel 芯片的 Mac 需另行获取 x64 安装包；③ 放行一次后系统会记住，后续版本更新若再被拦截，重复方法一即可。仍无法打开请联系信息中心 <code>dcc@wxit.edu.cn</code>。</div>
+      <div class="tip y"><b>说明：</b>① 重新压缩 / 重新打包安装包不能解决——隔离标记是浏览器下载时加上的，重新下载仍会带上；② 当前 macOS 安装包为 Apple Silicon（arm64）版本，Intel 芯片的 Mac 需另行获取 x64 安装包；③ 放行一次后系统会记住，后续版本更新若再被拦截，重复方法一即可。仍无法打开请联系信息中心 <code>dcc@wxut.edu.cn</code>。</div>
 
       <h2>为什么我不能查某个学院的数据？</h2>
       <p>数据权限由学校统一配置、与你的角色一致。如工作需要更多数据范围，请由部门向信息中心提交权限申请。</p>
@@ -276,7 +279,7 @@
       <h2>卸载后重新安装，历史会话还在吗？</h2>
       <p>历史会话保存在本机，重新安装后仍会保留；如需彻底清除，请卸载前在会话面板中手动删除。</p>
 
-      <div class="tip b"><b>还有其他问题？</b>联系信息化与数据服务中心：dcc@wxit.edu.cn（工作日 8:30–17:00）。</div>
+      <div class="tip b"><b>还有其他问题？</b>联系信息化与数据服务中心：dcc@wxut.edu.cn（工作日 8:30–17:00）。</div>
     </div>
 
     <!-- 版本记录 -->
