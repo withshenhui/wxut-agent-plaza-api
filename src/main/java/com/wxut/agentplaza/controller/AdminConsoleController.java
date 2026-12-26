@@ -4,16 +4,31 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wxut.agentplaza.common.PageResult;
 import com.wxut.agentplaza.common.Result;
+import com.wxut.agentplaza.entity.Agent;
+import com.wxut.agentplaza.entity.AgentTag;
+import com.wxut.agentplaza.entity.CapItem;
+import com.wxut.agentplaza.entity.Kb;
+import com.wxut.agentplaza.entity.Model;
 import com.wxut.agentplaza.entity.SensitiveWord;
 import com.wxut.agentplaza.entity.SysConfig;
 import com.wxut.agentplaza.entity.SysLoginLog;
+import com.wxut.agentplaza.entity.SysOperationLog;
+import com.wxut.agentplaza.entity.SysUser;
+import com.wxut.agentplaza.mapper.AgentMapper;
+import com.wxut.agentplaza.mapper.AgentTagMapper;
+import com.wxut.agentplaza.mapper.CapItemMapper;
+import com.wxut.agentplaza.mapper.KbMapper;
+import com.wxut.agentplaza.mapper.ModelMapper;
 import com.wxut.agentplaza.mapper.SensitiveWordMapper;
 import com.wxut.agentplaza.mapper.SysLoginLogMapper;
+import com.wxut.agentplaza.mapper.SysUserMapper;
 import com.wxut.agentplaza.service.SysConfigService;
+import com.wxut.agentplaza.service.SysOperationLogService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.BufferedReader;
@@ -45,6 +60,13 @@ public class AdminConsoleController {
     private final SysConfigService configService;
     private final SysLoginLogMapper loginLogMapper;
     private final SensitiveWordMapper sensitiveWordMapper;
+    private final AgentMapper agentMapper;
+    private final AgentTagMapper agentTagMapper;
+    private final ModelMapper modelMapper;
+    private final SysUserMapper sysUserMapper;
+    private final KbMapper kbMapper;
+    private final CapItemMapper capItemMapper;
+    private final SysOperationLogService opLogService;
     private final javax.sql.DataSource dataSource;
 
     private static final String STATE_FILE = "/opt/gateway/.employment_scraper_state";
@@ -519,5 +541,224 @@ public class AdminConsoleController {
         out.put("hit", !hits.isEmpty());
         out.put("words", hits);
         return Result.success(out);
+    }
+
+    // ================= 全局搜索 =================
+
+    private static final int SEARCH_LIMIT = 5;
+
+    private Map<String, Object> hit(String type, Object id, String title, String sub) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("type", type);
+        m.put("id", id);
+        m.put("title", title == null ? "" : title);
+        m.put("sub", sub == null ? "" : sub);
+        return m;
+    }
+
+    private void take(List<Map<String, Object>> out, String type, List<Map<String, Object>> src) {
+        for (int i = 0; i < src.size() && out.size() < SEARCH_LIMIT; i++) out.add(src.get(i));
+    }
+
+    @GetMapping("/search")
+    @PreAuthorize("@authz.has('admin.config')")
+    @Operation(summary = "全局搜索：智能体/模型/用户/知识库/敏感词/能力条目（每类前 5 条）")
+    public Result<List<Map<String, Object>>> search(@RequestParam("q") String q) {
+        String kw = q == null ? "" : q.trim();
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        if (kw.isEmpty()) return Result.success(out);
+        String like = "%" + kw + "%";
+        try {
+            List<Agent> agents = agentMapper.selectList(new QueryWrapper<Agent>()
+                    .and(w -> w.like("name", kw).or().like("description", kw))
+                    .orderByDesc("id").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (Agent a : agents) part.add(hit("agent", a.getId(), a.getName(), a.getDescription()));
+            take(out, "agent", part);
+        } catch (Exception ignore) { }
+        try {
+            List<Model> models = modelMapper.selectList(new QueryWrapper<Model>()
+                    .and(w -> w.like("name", kw).or().like("provider", kw).or().like("description", kw))
+                    .orderByDesc("id").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (Model m : models) part.add(hit("model", m.getId(), m.getName(), m.getProvider()));
+            take(out, "model", part);
+        } catch (Exception ignore) { }
+        try {
+            List<SysUser> users = sysUserMapper.selectList(new QueryWrapper<SysUser>()
+                    .and(w -> w.like("username", kw).or().like("nickname", kw).or().like("email", kw))
+                    .orderByDesc("id").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (SysUser u : users) part.add(hit("user", u.getId(), u.getNickname() == null || u.getNickname().isEmpty() ? u.getUsername() : u.getNickname() + "（" + u.getUsername() + "）", "角色 " + u.getRole()));
+            take(out, "user", part);
+        } catch (Exception ignore) { }
+        try {
+            List<Kb> kbs = kbMapper.selectList(new QueryWrapper<Kb>()
+                    .and(w -> w.like("name", kw).or().like("description", kw))
+                    .orderByDesc("id").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (Kb k : kbs) part.add(hit("kb", k.getId(), k.getName(), k.getVisibility()));
+            take(out, "kb", part);
+        } catch (Exception ignore) { }
+        try {
+            List<SensitiveWord> words = sensitiveWordMapper.selectList(new QueryWrapper<SensitiveWord>()
+                    .like("word", kw).orderByDesc("id").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (SensitiveWord s : words) part.add(hit("sensitive", s.getId(), s.getWord(), s.getCategory()));
+            take(out, "sensitive", part);
+        } catch (Exception ignore) { }
+        try {
+            List<CapItem> caps = capItemMapper.selectList(new QueryWrapper<CapItem>()
+                    .and(w -> w.like("name", kw).or().like("tagline", kw).or().like("description", kw))
+                    .orderByDesc("updated_at").last("limit " + SEARCH_LIMIT));
+            List<Map<String, Object>> part = new ArrayList<Map<String, Object>>();
+            for (CapItem c : caps) part.add(hit("cap", c.getId(), c.getName(), c.getTagline()));
+            take(out, "cap", part);
+        } catch (Exception ignore) { }
+        return Result.success(out);
+    }
+
+    // ================= 批量操作 =================
+
+    private String usernameOf(Authentication auth) {
+        if (auth == null || auth.getPrincipal() == null) return "";
+        try { return String.valueOf(auth.getPrincipal()); } catch (Exception e) { return ""; }
+    }
+
+    private void logOp(Authentication auth, String operation, String detail) {
+        try {
+            SysOperationLog l = new SysOperationLog();
+            l.setUsername(usernameOf(auth));
+            l.setOperation("批量操作 · " + operation);
+            l.setMethod("ADMIN-BATCH");
+            l.setParams(detail);
+            l.setCreateTime(LocalDateTime.now());
+            opLogService.save(l);
+        } catch (Exception ignore) { }
+    }
+
+    private String me(Authentication auth) {
+        if (auth == null || auth.getPrincipal() == null) return "";
+        Object p = auth.getPrincipal();
+        // JWT 过滤器的 principal 是用户 ID：查库换 username 后再与账号比对
+        try {
+            Long uid = Long.parseLong(String.valueOf(p));
+            SysUser u = sysUserMapper.selectById(uid);
+            if (u != null && u.getUsername() != null && !u.getUsername().isEmpty()) return u.getUsername();
+        } catch (NumberFormatException ignore) { }
+        return String.valueOf(p);
+    }
+
+    @PostMapping("/batch/agents")
+    @PreAuthorize("@authz.has('admin.agent')")
+    @Operation(summary = "智能体批量操作：enable/disable/recommend/unrecommend/delete")
+    public Result<Map<String, Object>> batchAgents(@RequestBody Map<String, Object> body, Authentication auth) {
+        List<Long> ids = idList(body.get("ids"));
+        String action = str(body.get("action"));
+        if (ids.isEmpty() || action.isEmpty()) return Result.error(400, "缺少 ids 或 action");
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        int affected = 0;
+        if ("enable".equals(action) || "disable".equals(action)) {
+            Agent patch = new Agent();
+            patch.setStatus("enable".equals(action) ? 1 : 0);
+            affected = agentMapper.update(patch, new QueryWrapper<Agent>().in("id", ids));
+        } else if ("recommend".equals(action) || "unrecommend".equals(action)) {
+            Agent patch = new Agent();
+            patch.setIsRecommended("recommend".equals(action) ? 1 : 0);
+            affected = agentMapper.update(patch, new QueryWrapper<Agent>().in("id", ids));
+        } else if ("delete".equals(action)) {
+            for (Long id : ids) {
+                agentTagMapper.delete(new QueryWrapper<AgentTag>().eq("agent_id", id));
+            }
+            affected = agentMapper.deleteBatchIds(ids);
+        } else {
+            return Result.error(400, "不支持的操作：" + action);
+        }
+        logOp(auth, "智能体", action + " " + ids.size() + " 个（成功 " + affected + "）：ids=" + ids);
+        r.put("affected", affected);
+        return Result.success(r);
+    }
+
+    @PostMapping("/batch/users")
+    @PreAuthorize("@authz.has('admin.user')")
+    @Operation(summary = "用户批量操作：enable/disable（自动跳过当前管理员自己）")
+    public Result<Map<String, Object>> batchUsers(@RequestBody Map<String, Object> body, Authentication auth) {
+        List<Long> ids = idList(body.get("ids"));
+        String action = str(body.get("action"));
+        if (ids.isEmpty() || action.isEmpty()) return Result.error(400, "缺少 ids 或 action");
+        if (!"enable".equals(action) && !"disable".equals(action)) return Result.error(400, "不支持的操作：" + action);
+        List<SysUser> targets = sysUserMapper.selectBatchIds(ids);
+        List<Long> applyIds = new ArrayList<Long>();
+        List<String> skipped = new ArrayList<String>();
+        String meName = me(auth);
+        for (SysUser u : targets) {
+            if (meName != null && !meName.isEmpty() && meName.equals(u.getUsername())) { skipped.add(u.getUsername()); continue; }
+            applyIds.add(u.getId());
+        }
+        int affected = 0;
+        if (!applyIds.isEmpty()) {
+            SysUser patch = new SysUser();
+            patch.setStatus("enable".equals(action) ? 1 : 0);
+            affected = sysUserMapper.update(patch, new QueryWrapper<SysUser>().in("id", applyIds));
+        }
+        logOp(auth, "用户", action + " " + ids.size() + " 个（成功 " + affected + (skipped.isEmpty() ? "" : "，跳过自己 " + skipped.size()) + "）：ids=" + ids);
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("affected", affected);
+        r.put("skipped", skipped);
+        return Result.success(r);
+    }
+
+    @PostMapping("/batch/models")
+    @PreAuthorize("@authz.has('admin.model')")
+    @Operation(summary = "模型批量操作：enable/disable")
+    public Result<Map<String, Object>> batchModels(@RequestBody Map<String, Object> body, Authentication auth) {
+        List<Long> ids = idList(body.get("ids"));
+        String action = str(body.get("action"));
+        if (ids.isEmpty() || action.isEmpty()) return Result.error(400, "缺少 ids 或 action");
+        if (!"enable".equals(action) && !"disable".equals(action)) return Result.error(400, "不支持的操作：" + action);
+        Model patch = new Model();
+        patch.setStatus("enable".equals(action) ? 1 : 0);
+        int affected = modelMapper.update(patch, new QueryWrapper<Model>().in("id", ids));
+        logOp(auth, "模型", action + " " + ids.size() + " 个（成功 " + affected + "）：ids=" + ids);
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("affected", affected);
+        return Result.success(r);
+    }
+
+    @PostMapping("/batch/sensitive-words")
+    @PreAuthorize("@authz.has('admin.config')")
+    @Operation(summary = "敏感词批量操作：enable/disable/delete")
+    public Result<Map<String, Object>> batchWords(@RequestBody Map<String, Object> body, Authentication auth) {
+        List<Long> ids = idList(body.get("ids"));
+        String action = str(body.get("action"));
+        if (ids.isEmpty() || action.isEmpty()) return Result.error(400, "缺少 ids 或 action");
+        int affected;
+        if ("enable".equals(action) || "disable".equals(action)) {
+            SensitiveWord patch = new SensitiveWord();
+            patch.setEnabled("enable".equals(action) ? 1 : 0);
+            affected = sensitiveWordMapper.update(patch, new QueryWrapper<SensitiveWord>().in("id", ids));
+        } else if ("delete".equals(action)) {
+            affected = sensitiveWordMapper.deleteBatchIds(ids);
+        } else {
+            return Result.error(400, "不支持的操作：" + action);
+        }
+        logOp(auth, "敏感词", action + " " + ids.size() + " 个（成功 " + affected + "）：ids=" + ids);
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("affected", affected);
+        return Result.success(r);
+    }
+
+    private List<Long> idList(Object raw) {
+        List<Long> ids = new ArrayList<Long>();
+        if (raw instanceof Collection) {
+            for (Object o : (Collection<?>) raw) {
+                try { ids.add(Long.parseLong(String.valueOf(o))); } catch (NumberFormatException ignore) { }
+            }
+        }
+        return ids;
+    }
+
+    private String str(Object o) {
+        return o == null ? "" : String.valueOf(o).trim();
     }
 }
