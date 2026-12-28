@@ -158,7 +158,11 @@ public class KbAgentChatService {
             emitter.send(SseEmitter.event().name("tool")
                     .data("{\"message\":\"正在检索知识库…\"}"));
 
-            List<KbSearchService.Hit> hits = searchService.search(kbIds, q, 5);
+            List<Long> searchKbIds = searchService.routeKbIds(kbIds, q);
+            List<KbSearchService.Hit> hits = searchService.search(searchKbIds, q, 5);
+            if (hits.isEmpty() && !searchKbIds.equals(kbIds)) {
+                hits = searchService.search(kbIds, q, 5);
+            }
             // 引用编号与正文 [n] 一一对应：**每个命中片段各占一个编号，不做按文档去重合并**。
             // 旧逻辑按 doc 合并同文档片段，导致 context 里的 [n] 数量少于模型实际会列举的要点，
             // 模型据此写出 [1][2][3] 而 citations 只有 [1]——正文出现无引用卡的编号（点 [2] 无反应）。

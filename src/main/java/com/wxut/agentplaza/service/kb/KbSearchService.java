@@ -263,6 +263,40 @@ public class KbSearchService {
         return out;
     }
 
+    private static final String[] NEWS_INTENT_TERMS = {
+            "新闻", "要闻", "快讯", "媒体聚焦", "媒体报道", "新闻动态", "校园动态", "学校动态", "新鲜事",
+            "重要活动", "校园活动", "学校活动", "有哪些活动", "有什么活动"
+    };
+    private static final String[] POLICY_INTENT_TERMS = {
+            "办法", "规定", "制度", "条例", "细则", "流程", "审批", "方案", "意见", "通知", "标准", "政策", "报销"
+    };
+
+    /**
+     * 公共知识库同场检索时，制度/方案类问答分高（如“新闻宣传管理办法”“媒体平台管理办法”），
+     * 会把校园新闻正文挤出 topK。新闻类问法且未出现制度关键词时，若绑定集合里含新闻库，
+     * 优先只检索新闻库；无命中再由调用方回退全量知识库。对其他智能体（未绑新闻库）无影响。
+     */
+    public List<Long> routeKbIds(List<Long> kbIds, String query) {
+        if (kbIds == null || kbIds.size() <= 1 || query == null) return kbIds;
+        if (!containsAny(query, NEWS_INTENT_TERMS) || containsAny(query, POLICY_INTENT_TERMS)) return kbIds;
+        List<Kb> kbs = kbMapper.selectBatchIds(kbIds);
+        Map<Long, Kb> byId = new HashMap<Long, Kb>();
+        for (Kb kb : kbs) byId.put(kb.getId(), kb);
+        List<Long> news = new ArrayList<Long>();
+        for (Long id : kbIds) {
+            Kb kb = byId.get(id);
+            if (kb != null && kb.getName() != null && kb.getName().contains("新闻")) news.add(id);
+        }
+        return news.isEmpty() ? kbIds : news;
+    }
+
+    private static boolean containsAny(String text, String[] terms) {
+        for (String t : terms) {
+            if (text.contains(t)) return true;
+        }
+        return false;
+    }
+
     public List<Long> visibleKbIds(Long userId, Integer deptId, String scope) {
         QueryWrapper<Kb> w = new QueryWrapper<Kb>();
         if ("personal".equals(scope)) {
