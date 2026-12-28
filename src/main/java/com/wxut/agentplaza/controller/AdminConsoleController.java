@@ -1,6 +1,7 @@
 package com.wxut.agentplaza.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wxut.agentplaza.common.PageResult;
 import com.wxut.agentplaza.common.Result;
@@ -697,9 +698,9 @@ public class AdminConsoleController {
         }
         int affected = 0;
         if (!applyIds.isEmpty()) {
-            SysUser patch = new SysUser();
-            patch.setStatus("enable".equals(action) ? 1 : 0);
-            affected = sysUserMapper.update(patch, new QueryWrapper<SysUser>().in("id", applyIds));
+            // 只更新 status：SysUser.role 有默认值 "user"，用实体 update 会把管理员角色覆盖成 user
+            affected = sysUserMapper.update(null, new UpdateWrapper<SysUser>()
+                    .in("id", applyIds).set("status", "enable".equals(action) ? 1 : 0));
         }
         logOp(auth, "用户", action + " " + ids.size() + " 个（成功 " + affected + (skipped.isEmpty() ? "" : "，跳过自己 " + skipped.size()) + "）：ids=" + ids);
         Map<String, Object> r = new LinkedHashMap<String, Object>();
@@ -716,9 +717,9 @@ public class AdminConsoleController {
         String action = str(body.get("action"));
         if (ids.isEmpty() || action.isEmpty()) return Result.error(400, "缺少 ids 或 action");
         if (!"enable".equals(action) && !"disable".equals(action)) return Result.error(400, "不支持的操作：" + action);
-        Model patch = new Model();
-        patch.setStatus("enable".equals(action) ? 1 : 0);
-        int affected = modelMapper.update(patch, new QueryWrapper<Model>().in("id", ids));
+        // 只更新 status：Model.category 有默认值 "general"，实体 update 会覆盖分类
+        int affected = modelMapper.update(null, new UpdateWrapper<Model>()
+                .in("id", ids).set("status", "enable".equals(action) ? 1 : 0));
         logOp(auth, "模型", action + " " + ids.size() + " 个（成功 " + affected + "）：ids=" + ids);
         Map<String, Object> r = new LinkedHashMap<String, Object>();
         r.put("affected", affected);
