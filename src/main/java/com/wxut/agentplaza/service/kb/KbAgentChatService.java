@@ -148,7 +148,8 @@ public class KbAgentChatService {
                         emitter.send(SseEmitter.event().name("text")
                                 .data("{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(piece) + "}"));
                     }
-                    logChat(agentId, userId, q, 0, 0, casual.length(), t0, "chitchat", 0);
+                    int casualFirstTokenMs = (int) Math.min(Integer.MAX_VALUE, System.currentTimeMillis() - t0);
+                    logChat(agentId, userId, q, 0, 0, casual.length(), t0, casualFirstTokenMs, "chitchat", 0);
                     emitter.send(SseEmitter.event().name("done").data("{}"));
                     emitter.complete();
                     return;
@@ -214,10 +215,12 @@ public class KbAgentChatService {
             emitter.send(SseEmitter.event().name("citation").data(cb.toString()));
 
             final SseEmitter em = emitter;
+            final long[] firstTokenAt = {0L};
             String answer;
             try {
                 answer = llm.chatStream(system, user, new java.util.function.Consumer<String>() {
                     public void accept(String delta) {
+                        if (firstTokenAt[0] == 0L) firstTokenAt[0] = System.currentTimeMillis();
                         try {
                             em.send(SseEmitter.event().name("text").data(
                                     "{\"data\":" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(delta) + "}"));
@@ -226,14 +229,16 @@ public class KbAgentChatService {
                 }, userId);
             } catch (Exception streamErr) {
                 // LLM 失败也要落一条错误日志（不计入未命中，仅计入质量总览的错误量）
-                logChat(agentId, userId, q, hits.size(), citations.size(), 0, t0, "error", 0);
+                logChat(agentId, userId, q, hits.size(), citations.size(), 0, t0, null, "error", 0);
                 throw streamErr;
             }
             // 质量中心：落问答日志并把 logId 通过 meta 事件下发（前端据此提交“有帮助/没帮助”反馈）
             int answerChars = answer == null ? 0 : answer.length();
             boolean miss = citations.isEmpty() || hits.isEmpty();
             String status = miss ? "no_hit" : "ok";
-            Long logId = logChat(agentId, userId, q, hits.size(), citations.size(), answerChars, t0, status, miss ? 1 : 0);
+            Integer firstTokenMs = firstTokenAt[0] > 0L
+                    ? (int) Math.min(Integer.MAX_VALUE, firstTokenAt[0] - t0) : null;
+            Long logId = logChat(agentId, userId, q, hits.size(), citations.size(), answerChars, t0, firstTokenMs, status, miss ? 1 : 0);
             if (logId != null) {
                 try {
                     emitter.send(SseEmitter.event().name("meta").data("{\"logId\":" + logId + "}"));
@@ -262,7 +267,7 @@ public class KbAgentChatService {
 
     /** 落一条问答质量日志（失败不影响对话主流程）；返回日志 id 供前端反馈绑定。 */
     private Long logChat(Long agentId, Long userId, String q, int hits, int citations, int answerChars,
-                         long t0, String status, int miss) {
+                         long t0, Integer firstTokenMs, String status, int miss) {
         try {
             AgentChatLog row = new AgentChatLog();
             row.setAgentId(agentId);
@@ -273,6 +278,7 @@ public class KbAgentChatService {
             row.setCitationCount(citations);
             row.setAnswerChars(answerChars);
             row.setLatencyMs((int) Math.min(Integer.MAX_VALUE, System.currentTimeMillis() - t0));
+            row.setFirstTokenMs(firstTokenMs);
             row.setStatus(status);
             row.setMiss(miss);
             row.setHandled(0);

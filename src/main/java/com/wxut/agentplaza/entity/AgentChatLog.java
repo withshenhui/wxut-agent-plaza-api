@@ -32,6 +32,9 @@ public class AgentChatLog {
 
     private Integer latencyMs;
 
+    /** 首字响应耗时(ms)：提问到首个正文可见字；旧数据为空 */
+    private Integer firstTokenMs;
+
     /** ok | no_hit | no_cite | error */
     private String status;
 

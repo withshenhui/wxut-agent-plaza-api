@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS agent_chat_log (
   citation_count INT NOT NULL DEFAULT 0,
   answer_chars INT NOT NULL DEFAULT 0,
   latency_ms INT NOT NULL DEFAULT 0,
+  first_token_ms INT DEFAULT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'ok',
   miss TINYINT NOT NULL DEFAULT 0,
   handled TINYINT NOT NULL DEFAULT 0,

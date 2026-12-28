@@ -71,6 +71,7 @@ public class AdminQualityController {
                         + " COALESCE(SUM(CASE WHEN miss=1 THEN 1 ELSE 0 END),0) AS misses,"
                         + " COALESCE(SUM(CASE WHEN citation_count>0 THEN 1 ELSE 0 END),0) AS cited,"
                         + " COALESCE(AVG(latency_ms),0) AS avgLatency,"
+                        + " AVG(first_token_ms) AS avgFirstToken,"
                         + " COALESCE(AVG(answer_chars),0) AS avgChars,"
                         + " COALESCE(SUM(CASE WHEN feedback=1 THEN 1 ELSE 0 END),0) AS upCount,"
                         + " COALESCE(SUM(CASE WHEN feedback=-1 THEN 1 ELSE 0 END),0) AS downCount,"
@@ -84,6 +85,8 @@ public class AdminQualityController {
                     m.put("misses", rs.getLong("misses"));
                     m.put("cited", rs.getLong("cited"));
                     m.put("avgLatency", Math.round(rs.getDouble("avgLatency")));
+                    Object avgFirst = rs.getObject("avgFirstToken");
+                    m.put("avgFirstToken", avgFirst == null ? null : Math.round(((Number) avgFirst).doubleValue()));
                     m.put("avgChars", Math.round(rs.getDouble("avgChars")));
                     m.put("upCount", rs.getLong("upCount"));
                     m.put("downCount", rs.getLong("downCount"));
@@ -98,6 +101,7 @@ public class AdminQualityController {
         summary.put("misses", misses);
         summary.put("missRate", chats > 0 ? round4((double) misses / chats) : 0);
         summary.put("avgLatency", agg.get("avgLatency") == null ? 0 : agg.get("avgLatency"));
+        summary.put("avgFirstToken", agg.get("avgFirstToken"));
         summary.put("avgChars", agg.get("avgChars") == null ? 0 : agg.get("avgChars"));
         summary.put("upCount", up);
         summary.put("downCount", down);
@@ -151,14 +155,15 @@ public class AdminQualityController {
                 "SELECT a.id, a.name, a.agent_type AS agentType, a.publish_status AS publishStatus,"
                         + " a.status, a.owner_user_id AS ownerUserId, COALESCE(a.visit_count,0) AS visitCount,"
                         + " COALESCE(l.chats,0) AS chats, COALESCE(l.misses,0) AS misses, COALESCE(l.cited,0) AS cited,"
-                        + " COALESCE(l.avg_latency,0) AS avgLatency, COALESCE(l.avg_chars,0) AS avgChars,"
+                        + " COALESCE(l.avg_latency,0) AS avgLatency, l.avg_first_token AS avgFirstToken,"
+                        + " COALESCE(l.avg_chars,0) AS avgChars,"
                         + " COALESCE(l.up_count,0) AS upCount, COALESCE(l.down_count,0) AS downCount,"
                         + " l.last_chat AS lastChatAt"
                         + " FROM agent a LEFT JOIN ("
                         + "   SELECT agent_id, COUNT(*) chats,"
                         + "     SUM(CASE WHEN miss=1 THEN 1 ELSE 0 END) misses,"
                         + "     SUM(CASE WHEN citation_count>0 THEN 1 ELSE 0 END) cited,"
-                        + "     AVG(latency_ms) avg_latency, AVG(answer_chars) avg_chars,"
+                        + "     AVG(latency_ms) avg_latency, AVG(first_token_ms) avg_first_token, AVG(answer_chars) avg_chars,"
                         + "     SUM(CASE WHEN feedback=1 THEN 1 ELSE 0 END) up_count,"
                         + "     SUM(CASE WHEN feedback=-1 THEN 1 ELSE 0 END) down_count,"
                         + "     MAX(created_at) last_chat"
@@ -184,6 +189,8 @@ public class AdminQualityController {
                     m.put("missRate", c > 0 ? round4((double) mi / c) : 0);
                     m.put("citeRate", c > 0 ? round4((double) ci / c) : 0);
                     m.put("avgLatency", Math.round(rs.getDouble("avgLatency")));
+                    Object avgFirst = rs.getObject("avgFirstToken");
+                    m.put("avgFirstToken", avgFirst == null ? null : Math.round(((Number) avgFirst).doubleValue()));
                     m.put("avgChars", Math.round(rs.getDouble("avgChars")));
                     m.put("upCount", rs.getLong("upCount"));
                     m.put("downCount", rs.getLong("downCount"));
@@ -263,7 +270,7 @@ public class AdminQualityController {
         List<Map<String, Object>> records = jdbcTemplate.query(
                 "SELECT l.id, l.agent_id AS agentId, a.name AS agentName, l.user_id AS userId,"
                         + " u.username, u.nickname, l.question, l.hit_count AS hitCount, l.citation_count AS citationCount,"
-                        + " l.answer_chars AS answerChars, l.latency_ms AS latencyMs, l.status, l.miss,"
+                        + " l.answer_chars AS answerChars, l.latency_ms AS latencyMs, l.first_token_ms AS firstTokenMs, l.status, l.miss,"
                         + " l.handled, l.handle_note AS handleNote, l.feedback, l.created_at AS createdAt"
                         + base + where + " ORDER BY l.created_at DESC, l.id DESC LIMIT ? OFFSET ?",
                 pageArgs.toArray(),
@@ -280,6 +287,7 @@ public class AdminQualityController {
                     m.put("citationCount", rs.getInt("citationCount"));
                     m.put("answerChars", rs.getInt("answerChars"));
                     m.put("latencyMs", rs.getInt("latencyMs"));
+                    m.put("firstTokenMs", rs.getObject("firstTokenMs"));
                     m.put("status", rs.getString("status"));
                     m.put("miss", rs.getInt("miss"));
                     m.put("handled", rs.getInt("handled"));
