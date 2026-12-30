@@ -10,30 +10,55 @@ import com.wxut.agentplaza.common.Result;
 import com.wxut.agentplaza.dto.AgentCreateDTO;
 import com.wxut.agentplaza.entity.Agent;
 import com.wxut.agentplaza.entity.AgentCategory;
+import com.wxut.agentplaza.entity.AgentKbSuggestion;
 import com.wxut.agentplaza.entity.AgentTag;
+import com.wxut.agentplaza.entity.CapApply;
+import com.wxut.agentplaza.entity.CapItem;
+import com.wxut.agentplaza.entity.CapToken;
 import com.wxut.agentplaza.entity.ChatMessage;
+import com.wxut.agentplaza.entity.ClientBuild;
 import com.wxut.agentplaza.entity.Kb;
+import com.wxut.agentplaza.entity.KbFile;
+import com.wxut.agentplaza.entity.LlmUsageDaily;
 import com.wxut.agentplaza.entity.Model;
 import com.wxut.agentplaza.entity.SensitiveWord;
+import com.wxut.agentplaza.entity.SysCollege;
 import com.wxut.agentplaza.entity.SysConfig;
+import com.wxut.agentplaza.entity.SysFile;
+import com.wxut.agentplaza.entity.SysLoginLog;
 import com.wxut.agentplaza.entity.SysOperationLog;
 import com.wxut.agentplaza.entity.SysUser;
 import com.wxut.agentplaza.entity.SysUserPerm;
+import com.wxut.agentplaza.entity.WecomUserMap;
 import com.wxut.agentplaza.mapper.AgentCategoryMapper;
+import com.wxut.agentplaza.mapper.AgentKbSuggestionMapper;
 import com.wxut.agentplaza.mapper.AgentMapper;
 import com.wxut.agentplaza.mapper.AgentTagMapper;
+import com.wxut.agentplaza.mapper.CapApplyMapper;
 import com.wxut.agentplaza.mapper.CapItemMapper;
+import com.wxut.agentplaza.mapper.CapTokenMapper;
 import com.wxut.agentplaza.mapper.ChatMessageMapper;
+import com.wxut.agentplaza.mapper.ClientBuildMapper;
+import com.wxut.agentplaza.mapper.KbFileMapper;
 import com.wxut.agentplaza.mapper.KbMapper;
+import com.wxut.agentplaza.mapper.QuotaUsageMapper;
 import com.wxut.agentplaza.mapper.ModelMapper;
 import com.wxut.agentplaza.mapper.SensitiveWordMapper;
+import com.wxut.agentplaza.mapper.SysCollegeMapper;
+import com.wxut.agentplaza.mapper.SysConfigMapper;
+import com.wxut.agentplaza.mapper.SysFileMapper;
+import com.wxut.agentplaza.mapper.SysLoginLogMapper;
 import com.wxut.agentplaza.mapper.SysUserMapper;
 import com.wxut.agentplaza.mapper.SysUserPermMapper;
+import com.wxut.agentplaza.mapper.WecomUserMapMapper;
+import com.wxut.agentplaza.mapper.YitiMapper;
 import com.wxut.agentplaza.service.AgentService;
+import com.wxut.agentplaza.service.CapTokenService;
 import com.wxut.agentplaza.service.FeatureService;
 import com.wxut.agentplaza.service.ModelService;
 import com.wxut.agentplaza.service.SysConfigService;
 import com.wxut.agentplaza.service.SysOperationLogService;
+import com.wxut.agentplaza.service.oa.OaSyncService;
 import com.wxut.agentplaza.vo.ModelVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,10 +105,24 @@ public class AdminOpsAgentController {
     private final CapItemMapper capItemMapper;
     private final ChatMessageMapper chatMessageMapper;
     private final com.wxut.agentplaza.mapper.SysOperationLogMapper opLogMapper;
+    private final SysLoginLogMapper loginLogMapper2;
+    private final QuotaUsageMapper usageDailyMapper;
+    private final KbFileMapper kbFileMapper;
+    private final SysFileMapper sysFileMapper;
+    private final CapTokenMapper capTokenMapper;
+    private final CapApplyMapper capApplyMapper;
+    private final SysCollegeMapper collegeMapper2;
+    private final SysConfigMapper sysConfigMapper;
+    private final WecomUserMapMapper wecomUserMapMapper;
+    private final AgentKbSuggestionMapper suggestionMapper;
+    private final YitiMapper yitiMapper;
+    private final ClientBuildMapper clientBuildMapper;
     private final AgentService agentService;
     private final ModelService modelService;
     private final FeatureService featureService;
     private final SysOperationLogService opLogService;
+    private final CapTokenService capTokenService;
+    private final OaSyncService oaSyncService;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper om = new ObjectMapper();
@@ -95,9 +134,11 @@ public class AdminOpsAgentController {
 
     private static final String SYSTEM_PROMPT =
             "你是「锡职大 AI 中台·管理后台运营智能体」，服务对象是已登录管理后台的平台管理员。" +
-            "你只能操作管理后台范围内的功能：智能体（增删改查/排序/推荐/上下架）、模型、智能体分类、" +
+            "你只能操作管理后台范围内的功能：智能体（增删改查/排序/推荐/上下架/建设中/回收站恢复）、模型、智能体分类、" +
             "用户与权限（角色/状态/功能权限加授剥夺/重置密码）、系统配置 sys_config（功能开关、数据范围、每日额度等）、" +
-            "敏感词、知识库审核、意见反馈、操作日志查询、平台统计。\n" +
+            "敏感词、知识库（列表/审核/详情/改名称可见范围）、意见反馈、操作与登录日志、平台统计、" +
+            "大模型配置查看、服务健康探测、对话管理查询、用量统计、算力一体机监控、客户端安装包管理、" +
+            "制度同步（状态/触发）、运营质量建议、能力广场条目与令牌、企微映射、文件管理、数据抓取任务、前台功能开关。\n" +
             "规则：\n" +
             "1. 执行任何修改类工具前，先用一句话告诉管理员将要变更的内容；删除、停用用户、修改配置类工具都带 confirm 参数，" +
             "必须在管理员对话中明确确认后才能传 true，绝不擅自确认。\n" +
@@ -221,6 +262,29 @@ public class AdminOpsAgentController {
             case "list_feedback": return listFeedback(a);
             case "set_feedback_status": return setFeedbackStatus(argLong(a.get("id")), a.get("status"), ctx);
             case "list_operation_logs": return listOperationLogs(a);
+            case "get_health": return getHealth();
+            case "get_llm_config": return getLlmConfig();
+            case "list_configs": return listConfigs(str(a.get("prefix")));
+            case "get_role_matrix": return getRoleMatrix();
+            case "list_login_logs": return listLoginLogs(a);
+            case "list_conversations": return listConversations(a);
+            case "get_conversation": return getConversation(argLong(a.get("sessionId")));
+            case "get_usage_stats": return getUsageStats(str(a.get("date")));
+            case "get_gpu_overview": return getGpuOverview();
+            case "manage_client_builds": return manageClientBuilds(a, ctx);
+            case "manage_recycle": return manageRecycle(a, ctx);
+            case "get_oa_sync_status": return oaSyncService.status();
+            case "trigger_oa_sync": return triggerOaSync(Boolean.TRUE.equals(a.get("confirm")), ctx);
+            case "manage_suggestions": return manageSuggestions(a, ctx);
+            case "manage_cap_tokens": return manageCapTokens(a, ctx);
+            case "list_cap_applies": return listCapApplies(a);
+            case "manage_wecom": return manageWecom(a, ctx);
+            case "manage_files": return manageFiles(a, ctx);
+            case "get_kb_detail": return getKbDetail(argLong(a.get("kbId")));
+            case "update_kb": return updateKb(a, ctx);
+            case "list_colleges": return listColleges();
+            case "set_feature_enabled": return setFeatureEnabled(str(a.get("key")), Boolean.TRUE.equals(a.get("enabled")), Boolean.TRUE.equals(a.get("confirm")), ctx);
+            case "run_scraper": return runScraper(str(a.get("target")), Boolean.TRUE.equals(a.get("confirm")), ctx);
             default: throw new IllegalArgumentException("未知工具：" + name);
         }
     }
@@ -791,6 +855,517 @@ public class AdminOpsAgentController {
         return r;
     }
 
+    // ================= 新增：健康/LLM配置/配置清单/角色矩阵 =================
+
+    private List<Map<String, Object>> getHealth() {
+        String[][] probes = {
+                {"大模型服务", cfg("llm.base_url")},
+                {"知识库·嵌入模型", cfg("kb.embed_base_url")},
+                {"知识库·重排模型", cfg("kb.rerank_base_url")},
+                {"文档解析服务", cfg("pdf.parse_url")},
+                {"就业数仓", cfg("employment.warehouse.url")},
+                {"MCP 工具网关", cfg("health.mcp_url").isEmpty() ? "http://210.28.144.49:8550" : cfg("health.mcp_url")},
+        };
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (String[] p : probes) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("name", p[0]);
+            m.put("target", p[1]);
+            long t0 = System.currentTimeMillis();
+            boolean ok = false;
+            String host = null;
+            int port = -1;
+            try {
+                java.util.regex.Matcher mm = java.util.regex.Pattern
+                        .compile("(?:jdbc:[a-z]+:)?(?:[a-z]+://|.*@)([A-Za-z0-9.\\-]+):(\\d+)")
+                        .matcher(p[1]);
+                if (mm.find()) { host = mm.group(1); port = Integer.parseInt(mm.group(2)); }
+                if (host != null && port > 0) {
+                    try (java.net.Socket s = new java.net.Socket()) {
+                        s.connect(new java.net.InetSocketAddress(host, port), 1500);
+                        ok = true;
+                    }
+                } else {
+                    ok = false;
+                }
+            } catch (Exception ignore) { ok = false; }
+            m.put("ok", ok);
+            m.put("latencyMs", System.currentTimeMillis() - t0);
+            out.add(m);
+        }
+        return out;
+    }
+
+    private Map<String, Object> getLlmConfig() {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("base_url", cfg("llm.base_url"));
+        m.put("model", cfg("llm.model"));
+        m.put("ctx_limit", cfg("llm.ctx_limit"));
+        m.put("api_key", cfg("llm.api_key").isEmpty() ? "<未配置>" : "<已配置，已脱敏>");
+        String prov = cfg("llm.providers");
+        try {
+            JsonNode pn = om.readTree(prov.isEmpty() ? "[]" : prov);
+            List<String> names = new ArrayList<String>();
+            if (pn.isArray()) for (JsonNode x : pn) names.add(x.path("name").asText(""));
+            m.put("providers", names);
+        } catch (Exception e) { m.put("providers", "解析失败"); }
+        String quota = cfg("llm.quota");
+        m.put("quota_raw", quota.isEmpty() ? "<未配置>" : quota);
+        return m;
+    }
+
+    private List<Map<String, Object>> listConfigs(String prefix) {
+        if (prefix == null || prefix.isEmpty()) throw new IllegalArgumentException("prefix 必填，如 llm. / v2. / kb.");
+        QueryWrapper<SysConfig> qw = new QueryWrapper<SysConfig>();
+        qw.likeRight("config_key", prefix).orderByAsc("config_key").last("limit 50");
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (SysConfig c : sysConfigMapper.selectList(qw)) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("key", c.getConfigKey());
+            boolean sens = isSensitiveKey(c.getConfigKey());
+            String v = c.getConfigValue() == null ? "" : c.getConfigValue();
+            m.put("value", sens ? "<敏感值已隐藏 len=" + v.length() + ">" : (v.length() > 200 ? v.substring(0, 200) + "…" : v));
+            out.add(m);
+        }
+        return out;
+    }
+
+    private Map<String, Object> getRoleMatrix() {
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        String scopeCfg = cfg("rbac.data_scope");
+        out.put("data_scope_raw", scopeCfg);
+        List<Map<String, Object>> perms = new ArrayList<Map<String, Object>>();
+        try {
+            JsonNode root = om.readTree(cfg("v2.features").isEmpty() ? "{}" : cfg("v2.features"));
+            for (JsonNode f : root.path("features")) {
+                String key = f.path("key").asText("");
+                String label = f.path("label").asText(key);
+                String permKey = f.path("permKey").asText("");
+                JsonNode d = f.path("defaults");
+                if (d.isObject() && !permKey.isEmpty() && !"admin.".equals(permKey.startsWith("admin.") ? permKey : "")) {
+                    Map<String, Object> m = new LinkedHashMap<String, Object>();
+                    m.put("key", key);
+                    m.put("label", label);
+                    m.put("permKey", permKey);
+                    m.put("user", d.path("user").asBoolean(false));
+                    m.put("college_admin", d.path("college_admin").asBoolean(false));
+                    m.put("leader", d.path("leader").asBoolean(false));
+                    m.put("admin", d.path("admin").asBoolean(false));
+                    perms.add(m);
+                }
+            }
+        } catch (Exception ignore) { }
+        out.put("features", perms);
+        out.put("note", "完整角色权限矩阵可在后台「角色权限」「前台功能管理」页查看/编辑；data_scope 可经 set_config(rbac.data_scope) 调整");
+        return out;
+    }
+
+    // ================= 新增：日志/对话/用量/算力 =================
+
+    private Map<String, Object> listLoginLogs(Map<String, Object> a) {
+        QueryWrapper<SysLoginLog> qw = new QueryWrapper<SysLoginLog>();
+        String kw = str(a.get("keyword"));
+        if (!kw.isEmpty()) qw.and(w -> w.like("username", kw).or().like("ip", kw));
+        Integer success = argIntOrNull(a.get("success"));
+        if (success != null) qw.eq("success", success);
+        qw.orderByDesc("id");
+        Page<SysLoginLog> p = loginLogMapper2.selectPage(new Page<SysLoginLog>(Math.max(1, (int) longOr(a.get("page"), 1)),
+                (int) Math.min(PAGE_SIZE_CAP, Math.max(1, longOr(a.get("size"), 20)))), qw);
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (SysLoginLog x : p.getRecords()) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("id", x.getId());
+            m.put("username", x.getUsername());
+            m.put("nickname", x.getNickname());
+            m.put("ip", x.getIp());
+            m.put("method", x.getMethod());
+            m.put("success", x.getSuccess());
+            m.put("msg", x.getMsg());
+            m.put("createTime", x.getCreateTime());
+            out.add(m);
+        }
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("total", p.getTotal());
+        r.put("page", p.getCurrent());
+        r.put("records", out);
+        return r;
+    }
+
+    private Map<String, Object> listConversations(Map<String, Object> a) {
+        String kw = str(a.get("keyword"));
+        int page = (int) Math.max(1, longOr(a.get("page"), 1));
+        int size = (int) Math.min(PAGE_SIZE_CAP, Math.max(1, longOr(a.get("size"), 20)));
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<Object>();
+        if (!kw.isEmpty()) { where.append(" AND (s.title LIKE ? OR u.username LIKE ? OR u.nickname LIKE ?)"); args.add("%" + kw + "%"); args.add("%" + kw + "%"); args.add("%" + kw + "%"); }
+        Long total = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM chat_session s LEFT JOIN sys_user u ON u.id = s.user_id" + where, Long.class, args.toArray());
+        List<Object> q = new ArrayList<Object>(args);
+        q.add(size); q.add((long) (page - 1) * size);
+        List<Map<String, Object>> records = jdbcTemplate.queryForList(
+                "SELECT s.id AS sessionId, s.title, u.username, u.nickname, a.name AS agentName,"
+                        + " (SELECT COUNT(*) FROM chat_message m WHERE m.session_id = s.id) AS msgCount, s.created_at, s.updated_at"
+                        + " FROM chat_session s LEFT JOIN sys_user u ON u.id = s.user_id LEFT JOIN agent a ON a.id = s.agent_id"
+                        + where + " ORDER BY s.updated_at DESC, s.id DESC LIMIT ? OFFSET ?", q.toArray());
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("total", total == null ? 0 : total);
+        r.put("page", page);
+        r.put("records", records);
+        return r;
+    }
+
+    private List<Map<String, Object>> getConversation(Long sessionId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id, sender, LEFT(content, 300) AS content, created_at FROM chat_message WHERE session_id=? ORDER BY id ASC LIMIT 100", sessionId);
+    }
+
+    private Map<String, Object> getUsageStats(String date) {
+        String d = date == null || date.isEmpty() ? java.time.LocalDate.now().toString() : date;
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        List<Map<String, Object>> tot = jdbcTemplate.queryForList(
+                "SELECT coalesce(sum(requests),0) AS requests, coalesce(sum(prompt_tokens),0) AS promptTokens,"
+                        + " coalesce(sum(completion_tokens),0) AS completionTokens, coalesce(sum(total_tokens),0) AS totalTokens,"
+                        + " count(DISTINCT user_id) AS users FROM llm_usage_daily WHERE stat_date=?", d);
+        r.put("date", d);
+        r.put("total", tot.isEmpty() ? null : tot.get(0));
+        r.put("topUsers", jdbcTemplate.queryForList(
+                "SELECT d.user_id, u.username, u.nickname, sum(d.requests) AS requests, sum(d.total_tokens) AS totalTokens"
+                        + " FROM llm_usage_daily d LEFT JOIN sys_user u ON u.id = d.user_id WHERE d.stat_date=?"
+                        + " GROUP BY d.user_id, u.username, u.nickname ORDER BY totalTokens DESC LIMIT 10", d));
+        return r;
+    }
+
+    private Map<String, Object> getGpuOverview() {
+        Map<String, Object> r = new LinkedHashMap<String, Object>();
+        r.put("gpuLatest", yitiMapper.gpuLatest());
+        r.put("todayByModel", yitiMapper.todayByModel());
+        return r;
+    }
+
+    // ================= 新增：客户端包 / 回收站 =================
+
+    private Object manageClientBuilds(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (ClientBuild b : clientBuildMapper.selectList(new QueryWrapper<ClientBuild>().orderByDesc("id").last("limit 20"))) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", b.getId());
+                m.put("version", b.getVersion());
+                m.put("platform", b.getPlatform());
+                m.put("fileName", b.getFileName());
+                m.put("status", b.getStatus());
+                m.put("sortOrder", b.getSortOrder());
+                m.put("fileSize", b.getFileSize());
+                out.add(m);
+            }
+            return out;
+        }
+        Long id = argLong(a.get("id"));
+        ClientBuild b = clientBuildMapper.selectById(id);
+        if (b == null) throw new IllegalArgumentException("安装包不存在 #" + id);
+        if ("set_status".equals(action)) {
+            Integer status = argIntOrNull(a.get("status"));
+            if (status == null || (status != 0 && status != 1)) throw new IllegalArgumentException("status 只能为 1上架 0下架");
+            if (status == 0 && !Boolean.TRUE.equals(a.get("confirm"))) throw new IllegalArgumentException("下架安装包需确认（confirm=true）");
+            ClientBuild patch = new ClientBuild();
+            patch.setId(id);
+            patch.setStatus(status);
+            clientBuildMapper.updateById(patch);
+            logOp(ctx, "client_build_status", "安装包 #" + id + " " + b.getVersion() + " → " + (status == 1 ? "上架" : "下架"));
+            return "已" + (status == 1 ? "上架" : "下架") + "安装包 #" + id + " " + b.getVersion();
+        }
+        if ("set_sort".equals(action)) {
+            Integer sortOrder = argIntOrNull(a.get("sortOrder"));
+            if (sortOrder == null) throw new IllegalArgumentException("sortOrder 必填");
+            ClientBuild patch = new ClientBuild();
+            patch.setId(id);
+            patch.setSortOrder(sortOrder);
+            clientBuildMapper.updateById(patch);
+            logOp(ctx, "client_build_sort", "安装包 #" + id + " " + b.getVersion() + " 排序→" + sortOrder);
+            return "已更新安装包 #" + id + " 排序为 " + sortOrder;
+        }
+        throw new IllegalArgumentException("action 只支持 list / set_status / set_sort");
+    }
+
+    private Object manageRecycle(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (Agent x : agentMapper.selectList(new QueryWrapper<Agent>().eq("status", 0).orderByDesc("updated_at").last("limit 50"))) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", x.getId());
+                m.put("name", x.getName());
+                m.put("status", x.getStatus());
+                m.put("isBuilding", x.getIsBuilding());
+                m.put("updatedAt", x.getUpdatedAt());
+                out.add(m);
+            }
+            return out;
+        }
+        if ("restore".equals(action)) {
+            Long id = argLong(a.get("id"));
+            Agent x = agentMapper.selectById(id);
+            if (x == null) throw new IllegalArgumentException("智能体不存在 #" + id);
+            if (x.getStatus() != null && x.getStatus() == 1) return "智能体 #" + id + "「" + x.getName() + "」已是上架状态，无需恢复";
+            Agent patch = new Agent();
+            patch.setId(id);
+            patch.setStatus(1);
+            agentMapper.updateById(patch);
+            logOp(ctx, "recycle_restore", "回收站恢复智能体 #" + id + "「" + x.getName() + "」→ 上架");
+            return "已恢复智能体 #" + id + "「" + x.getName() + "」为上架";
+        }
+        if ("purge".equals(action)) {
+            if (!Boolean.TRUE.equals(a.get("confirm"))) throw new IllegalArgumentException("彻底删除需确认（confirm=true）");
+            Long id = argLong(a.get("id"));
+            Agent x = agentMapper.selectById(id);
+            if (x == null) throw new IllegalArgumentException("智能体不存在 #" + id);
+            if (x.getStatus() == null || x.getStatus() != 0) throw new IllegalArgumentException("仅允许彻底删除「已下架」的智能体");
+            agentTagMapper.delete(new QueryWrapper<AgentTag>().eq("agent_id", id));
+            agentMapper.deleteById(id);
+            logOp(ctx, "recycle_purge", "回收站彻底删除智能体 #" + id + "「" + x.getName() + "」");
+            return "已彻底删除智能体 #" + id + "「" + x.getName() + "」（不可恢复）";
+        }
+        throw new IllegalArgumentException("action 只支持 list / restore / purge");
+    }
+
+    // ================= 新增：制度同步 / 质量 / 能力广场 / 企微 / 文件 / KB / 学院 / 功能开关 / 抓取 =================
+
+    private String triggerOaSync(boolean confirm, AuthCtx ctx) {
+        if (!confirm) throw new IllegalArgumentException("触发制度同步需确认（confirm=true）");
+        Map<String, Object> r = oaSyncService.startAsync("ops-agent", ctx.userId);
+        logOp(ctx, "trigger_oa_sync", "触发制度同步异步任务");
+        return "已触发制度同步（异步执行，可用 get_oa_sync_status 查看进度）";
+    }
+
+    private Object manageSuggestions(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            QueryWrapper<AgentKbSuggestion> qw = new QueryWrapper<AgentKbSuggestion>();
+            String status = str(a.get("status"));
+            if (!status.isEmpty()) qw.eq("status", status);
+            qw.orderByDesc("id").last("limit 20");
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (AgentKbSuggestion x : suggestionMapper.selectList(qw)) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", x.getId());
+                m.put("agentId", x.getAgentId());
+                m.put("question", x.getQuestion());
+                m.put("status", x.getStatus());
+                m.put("kbId", x.getKbId());
+                m.put("createdAt", x.getCreatedAt());
+                out.add(m);
+            }
+            return out;
+        }
+        if ("set_status".equals(action)) {
+            Long id = argLong(a.get("id"));
+            String status = str(a.get("newStatus"));
+            if (status.isEmpty()) throw new IllegalArgumentException("newStatus 必填（如 pending / done）");
+            AgentKbSuggestion x = suggestionMapper.selectById(id);
+            if (x == null) throw new IllegalArgumentException("建议不存在 #" + id);
+            x.setStatus(status);
+            suggestionMapper.updateById(x);
+            logOp(ctx, "suggestion_status", "运营建议 #" + id + " 状态→" + status);
+            return "已将建议 #" + id + " 状态设为 " + status;
+        }
+        throw new IllegalArgumentException("action 只支持 list / set_status");
+    }
+
+    private Object manageCapTokens(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (CapToken t : capTokenMapper.selectList(new QueryWrapper<CapToken>().orderByDesc("id").last("limit 20"))) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", t.getId());
+                m.put("userCid", t.getUserCid());
+                m.put("username", t.getUsername());
+                m.put("tokenPrefix", t.getTokenPrefix());
+                m.put("scopes", t.getScopes());
+                m.put("expiresAt", t.getExpiresAt());
+                m.put("revokedAt", t.getRevokedAt());
+                m.put("lastUsedAt", t.getLastUsedAt());
+                out.add(m);
+            }
+            return out;
+        }
+        if ("revoke".equals(action)) {
+            if (!Boolean.TRUE.equals(a.get("confirm"))) throw new IllegalArgumentException("吊销令牌需确认（confirm=true）");
+            String username = str(a.get("username"));
+            if (username.isEmpty()) throw new IllegalArgumentException("username 必填（中台账号）");
+            capTokenService.revokeToken(username);
+            logOp(ctx, "cap_token_revoke", "吊销用户「" + username + "」的个人接入令牌（下次使用自动重建）");
+            return "已吊销「" + username + "」的接入令牌；该用户下次访问接入页会自动生成新令牌";
+        }
+        throw new IllegalArgumentException("action 只支持 list / revoke");
+    }
+
+    private List<Map<String, Object>> listCapApplies(Map<String, Object> a) {
+        QueryWrapper<CapApply> qw = new QueryWrapper<CapApply>();
+        Integer status = argIntOrNull(a.get("status"));
+        if (status != null) qw.eq("status", status);
+        qw.orderByDesc("id").last("limit 20");
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (CapApply x : capApplyMapper.selectList(qw)) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("id", x.getId());
+            try {
+                m.put("payload", om.valueToTree(x));
+            } catch (Exception ignore) { }
+            out.add(m);
+        }
+        return out;
+    }
+
+    private Object manageWecom(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            List<WecomUserMap> all = wecomUserMapMapper.selectList(new QueryWrapper<WecomUserMap>().orderByDesc("created_at").last("limit 20"));
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (WecomUserMap x : all) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("wecomUserid", x.getUserid());
+                m.put("wecomUserid", x.getUserid());
+                m.put("username", x.getUsername());
+                m.put("createdAt", x.getCreatedAt());
+                out.add(m);
+            }
+            return out;
+        }
+        if ("unbind".equals(action)) {
+            if (!Boolean.TRUE.equals(a.get("confirm"))) throw new IllegalArgumentException("解绑需确认（confirm=true）");
+            String wecomUserid = str(a.get("wecomUserid"));
+            if (wecomUserid.isEmpty()) throw new IllegalArgumentException("wecomUserid 必填（企微UserId）");
+            WecomUserMap x = wecomUserMapMapper.selectById(wecomUserid);
+            if (x == null) throw new IllegalArgumentException("企微映射不存在：" + wecomUserid);
+            wecomUserMapMapper.deleteById(wecomUserid);
+            logOp(ctx, "wecom_unbind", "解绑企微映射（" + x.getUserid() + " → " + x.getUsername() + "）");
+            return "已解绑企微映射（" + x.getUserid() + " → " + x.getUsername() + "）";
+        }
+        throw new IllegalArgumentException("action 只支持 list / unbind");
+    }
+
+    private Object manageFiles(Map<String, Object> a, AuthCtx ctx) {
+        String action = str(a.get("action")).isEmpty() ? "list" : str(a.get("action"));
+        if ("list".equals(action)) {
+            Page<SysFile> p = sysFileMapper.selectPage(new Page<SysFile>(Math.max(1, (int) longOr(a.get("page"), 1)),
+                    (int) Math.min(PAGE_SIZE_CAP, Math.max(1, longOr(a.get("size"), 20)))), new QueryWrapper<SysFile>().orderByDesc("id"));
+            List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+            for (SysFile x : p.getRecords()) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", x.getId());
+                m.put("originalName", x.getOriginalName());
+                m.put("fileSize", x.getFileSize());
+                m.put("mimeType", x.getMimeType());
+                m.put("createdAt", x.getCreatedAt());
+                out.add(m);
+            }
+            Map<String, Object> r = new LinkedHashMap<String, Object>();
+            r.put("total", p.getTotal());
+            r.put("records", out);
+            return r;
+        }
+        if ("delete".equals(action)) {
+            if (!Boolean.TRUE.equals(a.get("confirm"))) throw new IllegalArgumentException("删除文件需确认（confirm=true）");
+            Long id = argLong(a.get("id"));
+            SysFile x = sysFileMapper.selectById(id);
+            if (x == null) throw new IllegalArgumentException("文件不存在 #" + id);
+            try { new java.io.File(x.getFilePath()).delete(); } catch (Exception ignore) { }
+            sysFileMapper.deleteById(id);
+            logOp(ctx, "file_delete", "删除文件 #" + id + "「" + x.getOriginalName() + "」");
+            return "已删除文件 #" + id + "「" + x.getOriginalName() + "」";
+        }
+        throw new IllegalArgumentException("action 只支持 list / delete");
+    }
+
+    private Map<String, Object> getKbDetail(Long kbId) {
+        Kb k = kbMapper.selectById(kbId);
+        if (k == null) throw new IllegalArgumentException("知识库不存在 #" + kbId);
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("id", k.getId());
+        m.put("name", k.getName());
+        m.put("description", k.getDescription());
+        m.put("visibility", k.getVisibility());
+        m.put("status", k.getStatus());
+        m.put("fileCount", k.getFileCount());
+        m.put("chunkCount", k.getChunkCount());
+        m.put("qaCount", k.getQaCount());
+        m.put("sizeBytes", k.getSizeBytes());
+        m.put("ownerUserId", k.getOwnerUserId());
+        List<Map<String, Object>> files = new ArrayList<Map<String, Object>>();
+        for (KbFile f : kbFileMapper.selectList(new QueryWrapper<KbFile>().eq("kb_id", kbId).orderByDesc("id").last("limit 10"))) {
+            Map<String, Object> fm = new LinkedHashMap<String, Object>();
+            fm.put("id", f.getId());
+            fm.put("name", f.getName());
+            fm.put("status", f.getStatus());
+            fm.put("chunkCount", f.getChunkCount());
+            files.add(fm);
+        }
+        m.put("recentFiles", files);
+        return m;
+    }
+
+    private String updateKb(Map<String, Object> a, AuthCtx ctx) {
+        Long kbId = argLong(a.get("kbId"));
+        Kb k = kbMapper.selectById(kbId);
+        if (k == null) throw new IllegalArgumentException("知识库不存在 #" + kbId);
+        List<String> changed = new ArrayList<String>();
+        applyStr(a.get("name"), "name", k.getName(), k::setName, changed);
+        applyStr(a.get("visibility"), "visibility", k.getVisibility(), k::setVisibility, changed);
+        if (changed.isEmpty()) throw new IllegalArgumentException("没有提供任何要修改的字段（name / visibility）");
+        kbMapper.updateById(k);
+        logOp(ctx, "update_kb", "知识库 #" + kbId + "「" + k.getName() + "」：" + String.join(", ", changed));
+        return "已更新知识库 #" + kbId + "：" + String.join(", ", changed);
+    }
+
+    private List<Map<String, Object>> listColleges() {
+        List<Map<String, Object>> out = new ArrayList<Map<String, Object>>();
+        for (SysCollege c : collegeMapper2.selectList(new QueryWrapper<SysCollege>().orderByAsc("sort"))) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("id", c.getId());
+            m.put("code", c.getCode());
+            m.put("name", c.getName());
+            m.put("scopeAll", c.getScopeAll());
+            out.add(m);
+        }
+        return out;
+    }
+
+    private String setFeatureEnabled(String key, boolean enabled, boolean confirm, AuthCtx ctx) throws com.fasterxml.jackson.core.JsonProcessingException {
+        if (key.isEmpty()) throw new IllegalArgumentException("key 必填");
+        if (!confirm) throw new IllegalArgumentException("修改前台功能开关需确认（confirm=true）");
+        String raw = cfg("v2.features");
+        if (raw.isEmpty()) throw new IllegalStateException("v2.features 配置为空");
+        JsonNode root = om.readTree(raw);
+        boolean hit = false;
+        for (JsonNode f : root.path("features")) {
+            if (key.equals(f.path("key").asText())) {
+                ((ObjectNode) f).put("enabled", enabled);
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) throw new IllegalArgumentException("v2.features 中不存在功能 key：" + key);
+        configService.updateByKey("v2.features", root.toString());
+        logOp(ctx, "set_feature_enabled", "前台功能 " + key + " → " + (enabled ? "启用" : "停用"));
+        return "已" + (enabled ? "启用" : "停用") + "前台功能 " + key + "（约 60 秒内热生效）";
+    }
+
+    private String runScraper(String target, boolean confirm, AuthCtx ctx) throws java.io.IOException {
+        if (!confirm) throw new IllegalArgumentException("触发抓取任务需确认（confirm=true）");
+        String script;
+        String log;
+        if ("employment".equals(target)) { script = "employment_scraper.py"; log = "/var/log/employment-scraper.log"; }
+        else if ("industry".equals(target)) { script = "industry_scraper.py"; log = "/var/log/industry-scraper.log"; }
+        else throw new IllegalArgumentException("target 只支持 employment / industry");
+        ProcessBuilder pb = new ProcessBuilder("bash", "-lc",
+                "cd /opt/gateway && nohup ./venv/bin/python " + script + " >> " + log + " 2>&1 &");
+        pb.redirectErrorStream(true);
+        pb.start();
+        logOp(ctx, "run_scraper", "触发抓取任务 " + target);
+        return "已触发 " + target + " 抓取任务（后台执行，日志写入 " + log + "）";
+    }
+
     // ================= LLM 调用 =================
 
     private ObjectNode callLlm(List<ObjectNode> messages, boolean forbidTools) {
@@ -923,6 +1498,51 @@ public class AdminOpsAgentController {
                 entry("id", "反馈ID", "number"), entry("status", "0未处理 1已处理", "number")), "id", "status");
         tool(tools, "list_operation_logs", "分页查询操作日志", props(
                 entry("keyword", "操作/用户名/参数关键词", "string"), entry("page", "页码", "number"), entry("size", "每页条数", "number")));
+        tool(tools, "get_health", "服务健康探测：大模型/嵌入/重排/文档解析/就业数仓/MCP 网关 TCP 可达性与延迟", obj());
+        tool(tools, "get_llm_config", "查看大模型配置摘要（base_url/模型/上下文/供应商清单/每日额度；密钥脱敏）", obj());
+        tool(tools, "list_configs", "按前缀批量浏览系统配置（敏感键自动脱敏）", props(entry("prefix", "配置键前缀，如 llm. / v2. / kb.", "string")), "prefix");
+        tool(tools, "get_role_matrix", "查看四角色功能权限矩阵与数据范围（rbac.data_scope）", obj());
+        tool(tools, "list_login_logs", "分页查询登录日志", props(
+                entry("keyword", "用户名/IP 关键词", "string"), entry("success", "1成功 0失败", "number"),
+                entry("page", "页码", "number"), entry("size", "每页条数", "number")));
+        tool(tools, "list_conversations", "分页查询对话会话（只读）", props(
+                entry("keyword", "标题/用户名关键词", "string"), entry("page", "页码", "number"), entry("size", "每页条数", "number")));
+        tool(tools, "get_conversation", "查看某会话的消息流（只读，最多100条）", props(entry("sessionId", "会话ID", "number")), "sessionId");
+        tool(tools, "get_usage_stats", "按日期查对话 token 用量统计（总消耗+TOP10 用户）", props(entry("date", "日期 YYYY-MM-DD，默认今天", "string")));
+        tool(tools, "get_gpu_overview", "查看一体机 GPU 最新指标与今日各模型调用量", obj());
+        tool(tools, "manage_client_builds", "客户端安装包管理：list 列表 / set_status 上下架 / set_sort 排序", props(
+                entry("action", "list / set_status / set_sort", "string"), entry("id", "安装包ID", "number"),
+                entry("status", "1上架 0下架", "number"), entry("sortOrder", "排序值", "number"),
+                entry("confirm", "下架时需确认", "boolean")), "action");
+        tool(tools, "manage_recycle", "回收站：list 列已下架智能体 / restore 恢复上架 / purge 彻底删除", props(
+                entry("action", "list / restore / purge", "string"), entry("id", "智能体ID", "number"),
+                entry("confirm", "purge 时需确认", "boolean")), "action");
+        tool(tools, "get_oa_sync_status", "查看制度同步任务状态（开关/周期/上次运行/下次运行）", obj());
+        tool(tools, "trigger_oa_sync", "手动触发制度同步（异步；需确认）", props(entry("confirm", "确认后 true", "boolean")), "confirm");
+        tool(tools, "manage_suggestions", "运营质量·智能体补全建议：list 列表 / set_status 改状态", props(
+                entry("action", "list / set_status", "string"), entry("status", "按状态筛选", "string"),
+                entry("page", "页码", "number"), entry("id", "建议ID", "number"),
+                entry("newStatus", "新状态（如 pending/done）", "string")), "action");
+        tool(tools, "manage_cap_tokens", "能力广场个人接入令牌：list 列表（脱敏）/ revoke 吊销（需确认，用户下次使用自动重建）", props(
+                entry("action", "list / revoke", "string"), entry("username", "中台账号（吊销必填）", "string"),
+                entry("confirm", "吊销时需确认", "boolean")), "action");
+        tool(tools, "list_cap_applies", "查看能力/插件开通申请记录", props(entry("status", "按状态筛选", "number")));
+        tool(tools, "manage_wecom", "企微账号映射：list 列表 / unbind 解绑（需确认）", props(
+                entry("action", "list / unbind", "string"), entry("wecomUserid", "企微UserId（解绑必填）", "string"),
+                entry("confirm", "解绑时需确认", "boolean")), "action");
+        tool(tools, "manage_files", "平台文件管理：list 列表 / delete 删除（需确认）", props(
+                entry("action", "list / delete", "string"), entry("page", "页码", "number"),
+                entry("id", "文件ID", "number"), entry("confirm", "删除时需确认", "boolean")), "action");
+        tool(tools, "get_kb_detail", "查看知识库详情（文件数/知识块/近期文件）", props(entry("kbId", "知识库ID", "number")), "kbId");
+        tool(tools, "update_kb", "修改知识库名称/可见范围（改可见范围需确认）", props(
+                entry("kbId", "知识库ID", "number"), entry("name", "名称", "string"),
+                entry("visibility", "private/dept/public", "string"), entry("confirm", "确认标记", "boolean")), "kbId");
+        tool(tools, "list_colleges", "查看学院清单（含ID/编码/范围）", obj());
+        tool(tools, "set_feature_enabled", "启用/停用前台功能（约60秒热生效；需确认）", props(
+                entry("key", "功能键（见 get_role_matrix 的 key 列）", "string"), entry("enabled", "true启用 false停用", "boolean"),
+                entry("confirm", "确认后 true", "boolean")), "key", "enabled");
+        tool(tools, "run_scraper", "手动触发数据抓取任务（employment 就业 / industry 行业资讯；需确认）", props(
+                entry("target", "employment / industry", "string"), entry("confirm", "确认后 true", "boolean")), "target");
         return tools;
     }
 
