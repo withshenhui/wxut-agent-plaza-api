@@ -230,7 +230,10 @@ public class AdminOpsAgentController {
     private Map<String, Object> platformStats() {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("agents_total", agentMapper.selectCount(null));
-        m.put("agents_online", agentMapper.selectCount(new QueryWrapper<Agent>().eq("status", 1)));
+        // 与仪表盘同口径：上架=正常在广场可见；建设中=isBuilding=1（广场隐藏，后台可编辑）；下架=status=0
+        m.put("agents_online", agentMapper.selectCount(new QueryWrapper<Agent>().eq("status", 1).eq("is_building", 0)));
+        m.put("agents_building", agentMapper.selectCount(new QueryWrapper<Agent>().eq("status", 1).eq("is_building", 1)));
+        m.put("agents_offline", agentMapper.selectCount(new QueryWrapper<Agent>().eq("status", 0)));
         m.put("models_total", modelMapper.selectCount(null));
         m.put("models_online", modelMapper.selectCount(new QueryWrapper<Model>().eq("status", 1)));
         m.put("users_total", userMapper.selectCount(null));
@@ -283,6 +286,8 @@ public class AdminOpsAgentController {
         if (categoryId != null) qw.eq("category_id", categoryId);
         Integer status = argIntOrNull(a.get("status"));
         if (status != null) qw.eq("status", status);
+        Integer isBuilding = argIntOrNull(a.get("isBuilding"));
+        if (isBuilding != null) qw.eq("is_building", isBuilding);
         qw.orderByAsc("sort_order").orderByDesc("id");
         List<Agent> all = agentMapper.selectList(qw);
         int page = Math.max(1, (int) longOr(a.get("page"), 1));
@@ -295,6 +300,7 @@ public class AdminOpsAgentController {
             m.put("name", x.getName());
             m.put("categoryId", x.getCategoryId());
             m.put("status", x.getStatus());
+            m.put("isBuilding", x.getIsBuilding());
             m.put("isRecommended", x.getIsRecommended());
             m.put("sortOrder", x.getSortOrder());
             m.put("collegeId", x.getCollegeId());
@@ -317,6 +323,7 @@ public class AdminOpsAgentController {
         m.put("description", x.getDescription());
         m.put("categoryId", x.getCategoryId());
         m.put("status", x.getStatus());
+        m.put("isBuilding", x.getIsBuilding());
         m.put("isRecommended", x.getIsRecommended());
         m.put("sortOrder", x.getSortOrder());
         m.put("collegeId", x.getCollegeId());
@@ -356,6 +363,7 @@ public class AdminOpsAgentController {
         applyStr(a.get("suggest"), "suggest", x.getSuggest(), patch::setSuggest, changed);
         applyStr(a.get("externalUrl"), "externalUrl", x.getExternalUrl(), patch::setExternalUrl, changed);
         applyInt(a.get("status"), "status", x.getStatus(), patch::setStatus, changed);
+        applyInt(a.get("isBuilding"), "isBuilding", x.getIsBuilding(), patch::setIsBuilding, changed);
         applyInt(a.get("isRecommended"), "isRecommended", x.getIsRecommended(), patch::setIsRecommended, changed);
         applyInt(a.get("sortOrder"), "sortOrder", x.getSortOrder(), patch::setSortOrder, changed);
         Long categoryId = argLongOrNull(a.get("categoryId"));
@@ -845,18 +853,20 @@ public class AdminOpsAgentController {
         ArrayNode tools = om.createArrayNode();
         tool(tools, "platform_stats", "查询平台概况统计（智能体/模型/用户总数、在线数、今日消息数等）", obj());
         tool(tools, "search_platform", "按关键词跨智能体/模型/用户/知识库/敏感词搜索，每类最多5条", props(entry("q", "关键词")));
-        tool(tools, "list_agents", "分页查询智能体列表", props(
-                entry("keyword", "名称/描述关键词"), entry("categoryId", "分类ID", "number"),
-                entry("status", "1上架 0下架", "number"), entry("page", "页码，默认1", "number"), entry("size", "每页条数，默认20", "number")));
+        tool(tools, "list_agents", "分页查询智能体列表。三种口径：上架(status=1且isBuilding=0，广场可见)、建设中(status=1且isBuilding=1，广场隐藏)、下架(status=0)", props(
+                entry("keyword", "名称/描述关键词", "string"), entry("categoryId", "分类ID", "number"),
+                entry("status", "1上架口径 0下架", "number"), entry("isBuilding", "1建设中（广场隐藏） 0正式上线", "number"),
+                entry("page", "页码，默认1", "number"), entry("size", "每页条数，默认20", "number")));
         tool(tools, "get_agent", "查询单个智能体详情", props(entry("id", "智能体ID", "number")));
         tool(tools, "create_agent", "新增智能体（默认上架）", props(
                 entry("name", "名称", "string"), entry("description", "描述", "string"),
                 entry("categoryId", "分类ID（必填，可先 list_categories）", "number"),
                 entry("icon", "图标名，默认 spark", "string"), entry("externalUrl", "外链地址", "string")),
                 "name", "categoryId");
-        tool(tools, "update_agent", "修改智能体字段（名称/描述/上下架/推荐/排序/分类）", props(
+        tool(tools, "update_agent", "修改智能体字段（名称/描述/上下架/建设中/推荐/排序/分类）", props(
                 entry("id", "智能体ID", "number"), entry("name", "新名称", "string"),
-                entry("description", "新描述", "string"), entry("status", "1上架 0下架", "number"),
+                entry("description", "新描述", "string"), entry("status", "1上架口径 0下架", "number"),
+                entry("isBuilding", "1建设中（广场隐藏） 0正式上线", "number"),
                 entry("isRecommended", "1推荐 0取消推荐", "number"), entry("sortOrder", "排序值，越小越靠前", "number"),
                 entry("categoryId", "分类ID", "number"), entry("suggest", "推荐语", "string"),
                 entry("externalUrl", "外链地址", "string")),
