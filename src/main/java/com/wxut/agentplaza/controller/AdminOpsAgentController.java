@@ -105,7 +105,10 @@ public class AdminOpsAgentController {
             "3. 敏感配置键（含 key/secret/password/token）读取时系统自动脱敏，不要尝试获取或复述密钥明文。\n" +
             "4. 所有增删改都会写入操作日志（method=OPS-AGENT），描述已执行动作时必须如实。\n" +
             "5. 与管理后台运营无关的请求，礼貌拒绝并引导回后台事务。\n" +
-            "6. 用简体中文回答，简洁分点；列表结果优先给名称/状态/ID 等关键信息。";
+            "6. 用简体中文回答，简洁分点；列表结果优先给名称/状态/ID 等关键信息。\n" +
+            "7. 用户的修改/删除/上下架/排序/推荐/配置类指令，必须调用对应写工具实际执行；绝不能用查询结果或重复输出统计来代替执行。\n" +
+            "8. 「它 / 该智能体 / 那个用户」等指代，指上文最近一次提到的对象；执行写操作前如缺少必要 ID，先用查询工具确认 ID 再改。\n" +
+            "9. 历史消息中的 assistant 长回复可能被截断，只保留要点；不要因为历史被截断而拒绝执行或要求重复提供信息。";
 
     // ================= 入口 =================
 
@@ -128,7 +131,12 @@ public class AdminOpsAgentController {
             String role = str(((Map<?, ?>) o).get("role"));
             String content = str(((Map<?, ?>) o).get("content"));
             if (content.isEmpty() || (!"user".equals(role) && !"assistant".equals(role))) continue;
-            messages.add(count + 1, msgNode(role, content, null));
+            // 历史中的 assistant 长回复（统计表格等）截断，避免锚定模型复读旧答案
+            if ("assistant".equals(role) && content.length() > 300) {
+                content = content.substring(0, 300) + "…(历史回复已截断)";
+            }
+            // 从新到旧遍历、每次插到 system 之后：最终顺序 = system + 时间正序历史（最新一条在最后）
+            messages.add(1, msgNode(role, content, null));
             count++;
         }
         List<Map<String, Object>> actions = new ArrayList<Map<String, Object>>();
